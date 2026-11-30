@@ -5,7 +5,7 @@ import {
   CircleHelp, FileSpreadsheet, Filter, LayoutDashboard, LogOut, Menu, Moon,
   Package, Plus, RefreshCw, Search, Settings2, ShieldCheck, Sun, Truck, Users,
   Warehouse, X, Pencil, Ban, Eye, Layers3, History as HistoryIcon, Save,
-  SlidersHorizontal, Clock3, Upload, Download, FileText, MapPin, CalendarClock, Copy, BookOpen, Bell, Trash2
+  SlidersHorizontal, Clock3, Upload, Download, FileText, MapPin, CalendarClock, Copy, BookOpen, Bell, Trash2, PieChart
 } from 'lucide-react'
 import { supabase, supabaseConfigured } from './lib/supabase'
 import type { BusinessUnit, CargoLine, DispatcherPosition, PortalRole, Profile, RequestStatus, Role, TransportRequest } from './types'
@@ -1060,7 +1060,7 @@ function App() {
   const isSuperAdmin = !!profile && portalRoleOf(profile) === 'super_admin'
   const isPortalOnly = !!profile && isPortalOnlyRole(portalRoleOf(profile))
   const visiblePortalModules = profile ? portalModules.filter((module) => roleModuleAccess[portalRoleOf(profile)].includes(module.key)) : []
-  const pageTitles: Record<View, string> = { 'portal-home': 'Мои модули', overview: 'Обзор', calendar: 'Календарь', requests: 'Заявки на транспорт', 'stats-journal': 'Журнал статистики', reports: 'Отчёты', users: 'Пользователи', directory: 'Справочник БЕ и РЦ', settings: 'Настройки', history: 'История изменений', instructions: 'Инструкция' }
+  const pageTitles: Record<View, string> = { 'portal-home': 'Мои модули', overview: 'Обзор', calendar: 'Календарь', requests: 'Заявки на транспорт', 'stats-journal': 'Статистика рейсов', reports: 'Отчёты', users: 'Пользователи', directory: 'Справочник БЕ и РЦ', settings: 'Настройки', history: 'История изменений', instructions: 'Инструкция' }
 
   if (!supabaseConfigured) return <SetupScreen />
   if (!session || !profile) return <LoginScreen login={login} password={password} setLogin={setLogin} setPassword={setPassword} signIn={signIn} busy={loginBusy} error={error} />
@@ -1071,8 +1071,8 @@ function App() {
     { key: 'overview', label: 'Обзор', icon: LayoutDashboard },
     { key: 'calendar', label: 'Календарь', icon: CalendarDays },
     { key: 'requests', label: 'Заявки', icon: FileSpreadsheet },
-    { key: 'stats-journal', label: 'Журнал статистики', icon: Activity, journal: true },
-    { key: 'reports', label: 'Отчёты', icon: Activity, staff: true },
+    { key: 'stats-journal', label: 'Статистика рейсов', icon: Activity, journal: true },
+    { key: 'reports', label: 'Отчёты', icon: PieChart, staff: true },
     { key: 'users', label: 'Пользователи', icon: Users, admin: true },
     { key: 'directory', label: 'Справочник', icon: Building2, admin: true },
     { key: 'settings', label: 'Настройки', icon: SlidersHorizontal, admin: true },
@@ -1281,6 +1281,9 @@ function StatisticsJournalView({ month, setMonth, rows, dirtyDates, loading, sav
   const [editingId, setEditingId] = useState<string | null>(null)
   const monthStart = new Date(month.getFullYear(), month.getMonth(), 1)
   const dayCount = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate()
+  const firstWeekdayOffset = (monthStart.getDay() + 6) % 7
+  const calendarCellCount = Math.ceil((firstWeekdayOffset + dayCount) / 7) * 7
+  const calendarCells = Array.from({ length: calendarCellCount }, (_, index) => index - firstWeekdayOffset + 1)
   const monthRows = useMemo(() => Array.from({ length: dayCount }, (_, index) => {
     const statDate = iso(new Date(month.getFullYear(), month.getMonth(), index + 1))
     return rows.find((row) => row.stat_date === statDate) || { stat_date: statDate, total_flights: null, not_redeemed: null, disruptions: null, dropped: null, dropped_closed: null, delays: null }
@@ -1298,6 +1301,17 @@ function StatisticsJournalView({ month, setMonth, rows, dirtyDates, loading, sav
   const pct = (n: number, d: number) => d > 0 ? `${(n / d * 100).toFixed(1).replace('.', ',')}%` : '—'
   const eventLabels: Record<StatisticsIssueType, string> = { not_redeemed: 'Не выкуплено', disruption: 'Срыв', dropped: 'Скинуто', delay: 'Опоздание' }
   const penalty = Math.round((Math.max(0, Number(draft.amount) || 0) * 0.2 + Number.EPSILON) * 100) / 100
+  const selectedRow = monthRows.find((row) => row.stat_date === selectedDate) || monthRows[0]
+  const selectedTotal = Number(selectedRow?.total_flights) || 0
+  const selectedNotRedeemed = Number(selectedRow?.not_redeemed) || 0
+  const selectedDisruptions = Number(selectedRow?.disruptions) || 0
+  const selectedDropped = Number(selectedRow?.dropped) || 0
+  const selectedDroppedClosed = Number(selectedRow?.dropped_closed) || 0
+  const selectedDelays = Number(selectedRow?.delays) || 0
+  const selectedProblem = selectedDisruptions + selectedNotRedeemed + selectedDropped - selectedDroppedClosed
+  const selectedDirty = !!selectedRow && dirtyDates.includes(selectedRow.stat_date)
+  const selectedInvalidClosed = selectedDroppedClosed > selectedDropped
+  const selectedSaved = !!selectedRow?.id
 
   useEffect(() => { setDraft(emptyStatisticsIssueDraft()); setEditingId(null) }, [selectedDate])
 
@@ -1312,13 +1326,21 @@ function StatisticsJournalView({ month, setMonth, rows, dirtyDates, loading, sav
   }
   const canSwitchMonth = () => dirtyDates.length === 0 || window.confirm('Есть несохранённые показатели. Перейти к другому месяцу без сохранения изменений?')
   const changeMonth = (offset: number) => { if (canSwitchMonth()) setMonth(new Date(month.getFullYear(), month.getMonth() + offset, 1)) }
-  const fieldInput = (row: DailyStatistics, field: keyof Pick<DailyStatistics, 'total_flights' | 'not_redeemed' | 'disruptions' | 'dropped' | 'dropped_closed' | 'delays'>) => <input
-    className="statistics-cell-input" type="number" min="0" step="1" inputMode="numeric" disabled={loading || !!savingDate} value={row[field] ?? ''} aria-label={`${dateLabel(row.stat_date)} — ${field}`}
-    onClick={(event) => event.stopPropagation()} onChange={(event) => { const raw = event.target.value; onChangeRow(row.stat_date, field, raw === '' ? null : Math.max(0, Math.floor(Number(raw) || 0))) }} />
+  const fieldDefs: { field: keyof Pick<DailyStatistics, 'total_flights' | 'not_redeemed' | 'disruptions' | 'dropped' | 'dropped_closed' | 'delays'>; label: string }[] = [
+    { field: 'total_flights', label: 'Всего рейсов' },
+    { field: 'not_redeemed', label: 'Не выкуплено' },
+    { field: 'disruptions', label: 'Срывы' },
+    { field: 'dropped', label: 'Скинуто' },
+    { field: 'dropped_closed', label: 'Закрыто скинутых' },
+    { field: 'delays', label: 'Опоздания' }
+  ]
+  const fieldInput = (row: DailyStatistics, field: typeof fieldDefs[number]['field'], label: string) => <input
+    className="statistics-day-input" type="number" min="0" step="1" inputMode="numeric" disabled={loading || savingDate === row.stat_date} value={row[field] ?? ''} aria-label={`${dateLabel(row.stat_date)} — ${label}`}
+    onChange={(event) => { const raw = event.target.value; onChangeRow(row.stat_date, field, raw === '' ? null : Math.max(0, Math.floor(Number(raw) || 0))) }} />
 
   return <div className="statistics-journal">
     <section className="statistics-month-header surface-card">
-      <div><span className="statistics-eyebrow">ТРАНСПОРТНАЯ ЛОГИСТИКА</span><h2>Ежедневные показатели рейсов</h2><p>Вводите сводные значения по каждому дню. Проценты и проблемные рейсы рассчитываются автоматически.</p></div>
+      <div><span className="statistics-eyebrow">ТРАНСПОРТНАЯ ЛОГИСТИКА</span><h2>Ежедневные показатели рейсов</h2><p>Выберите день в календаре, внесите показатели и сохраните. Проценты рассчитываются автоматически.</p></div>
       <div className="statistics-month-controls"><button className="icon-button" onClick={() => changeMonth(-1)} title="Предыдущий месяц"><ChevronLeft size={17}/></button><strong>{monthTitle(monthStart)}</strong><button className="icon-button" onClick={() => changeMonth(1)} title="Следующий месяц"><ChevronRight size={17}/></button><button className="button button-secondary button-compact" onClick={() => { if (canSwitchMonth()) setMonth(new Date(today.getFullYear(), today.getMonth(), 1)) }}>Текущий месяц</button></div>
     </section>
     <div className="statistics-kpis">
@@ -1328,51 +1350,81 @@ function StatisticsJournalView({ month, setMonth, rows, dirtyDates, loading, sav
       <div className="statistics-kpi statistics-kpi-alert"><span>Проблемные рейсы</span><strong>{problemCount}</strong><small>{pct(problemCount, totals.total_flights)} от общего числа</small></div>
     </div>
     <div className="statistics-workspace">
-      <section className="surface-card statistics-grid-card">
-        <div className="statistics-card-heading"><div><h3>Сетка месяца</h3><p>Нажмите на дату, чтобы открыть разбор событий справа</p></div>{loading && <span className="statistics-loading"><span className="spinner"/> Загрузка</span>}</div>
-        <div className="statistics-table-scroll"><table className="statistics-table"><thead><tr>
-          <th>Дата</th><th>Всего<br/>рейсов</th><th>Не<br/>выкуплено</th><th>Срывы</th><th>Скинуто</th><th>Закрыто<br/>скинутых</th><th>Опоздания</th><th>% не<br/>выкуплено</th><th>% срывов</th><th>% скинуто</th><th>% опозданий</th><th>Проблемные<br/>рейсы</th><th>Доля<br/>проблемных</th><th></th>
-        </tr></thead><tbody>{monthRows.map((row) => {
-          const total = Number(row.total_flights) || 0
-          const nr = Number(row.not_redeemed) || 0
-          const dis = Number(row.disruptions) || 0
-          const drop = Number(row.dropped) || 0
-          const closed = Number(row.dropped_closed) || 0
-          const delays = Number(row.delays) || 0
-          const problem = dis + nr + drop - closed
-          const dirty = dirtyDates.includes(row.stat_date)
-          const saved = !!row.id
-          const invalidClosed = closed > drop
-          return <tr key={row.stat_date} className={`${selectedDate === row.stat_date ? 'selected' : ''} ${problem > 0 || delays > 0 ? 'has-issues' : ''}`} onClick={() => onSelectDate(row.stat_date)}>
-            <td><button type="button" className="statistics-date-button" onClick={() => onSelectDate(row.stat_date)}>{new Date(`${row.stat_date}T00:00:00`).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })}</button></td>
-            <td>{fieldInput(row, 'total_flights')}</td><td>{fieldInput(row, 'not_redeemed')}</td><td>{fieldInput(row, 'disruptions')}</td><td>{fieldInput(row, 'dropped')}</td><td>{fieldInput(row, 'dropped_closed')}</td><td>{fieldInput(row, 'delays')}</td>
-            <td>{pct(nr,total)}</td><td>{pct(dis,total)}</td><td>{pct(drop,total)}</td><td>{pct(delays,total)}</td><td className={problem > 0 ? 'statistics-problem-value' : ''}>{problem}</td><td>{pct(problem,total)}</td>
-            <td><button type="button" className={`statistics-save-row ${dirty ? 'dirty' : ''}`} disabled={!dirty || invalidClosed || !!savingDate} onClick={(event) => { event.stopPropagation(); void onSaveRow(row) }} title={invalidClosed ? 'Закрыто скинутых не может быть больше числа скинутых' : dirty ? 'Сохранить показатели дня' : saved ? 'Данные дня сохранены' : 'Нет изменений'}>{savingDate === row.stat_date ? <span className="spinner"/> : dirty ? <Save size={14}/> : saved ? <CheckCircle2 size={14}/> : <span>—</span>}</button></td>
-          </tr>
-        })}</tbody><tfoot><tr><th>Итого за месяц</th><th>{totals.total_flights}</th><th>{totals.not_redeemed}</th><th>{totals.disruptions}</th><th>{totals.dropped}</th><th>{totals.dropped_closed}</th><th>{totals.delays}</th><th>{pct(totals.not_redeemed,totals.total_flights)}</th><th>{pct(totals.disruptions,totals.total_flights)}</th><th>{pct(totals.dropped-totals.dropped_closed,totals.total_flights)}</th><th>{pct(totals.delays,totals.total_flights)}</th><th>{problemCount}</th><th>{pct(problemCount,totals.total_flights)}</th><th/></tr></tfoot></table></div>
-        <div className="statistics-grid-footnote">Сводные значения вводятся в сетку, детализация отдельных рейсов — справа. Дневной «% скинуто» считается от всех скинутых рейсов; месячный — за вычетом закрытых скинутых. Опоздания учитываются отдельно и не входят в формулу проблемных рейсов.</div>
+      <section className="surface-card statistics-calendar-card">
+        <div className="statistics-card-heading"><div><h3>Календарь рейсов</h3><p>Выберите дату — показатели дня откроются справа</p></div>{loading && <span className="statistics-loading"><span className="spinner"/> Загрузка</span>}</div>
+        <div className="statistics-calendar-wrap">
+          <div className="statistics-weekdays">{['ПН', 'ВТ', 'СР', 'ЧТ', 'ПТ', 'СБ', 'ВС'].map((day) => <span key={day}>{day}</span>)}</div>
+          <div className="statistics-calendar-grid">
+            {calendarCells.map((dayNumber, index) => {
+              if (dayNumber < 1 || dayNumber > dayCount) return <div className="statistics-day-empty" key={`empty-${index}`} aria-hidden="true" />
+              const row = monthRows[dayNumber - 1]
+              const date = row.stat_date
+              const total = Number(row.total_flights) || 0
+              const notRedeemed = Number(row.not_redeemed) || 0
+              const disruptions = Number(row.disruptions) || 0
+              const dropped = Number(row.dropped) || 0
+              const droppedClosed = Number(row.dropped_closed) || 0
+              const delays = Number(row.delays) || 0
+              const problems = disruptions + notRedeemed + dropped - droppedClosed
+              const hasData = [row.total_flights, row.not_redeemed, row.disruptions, row.dropped, row.dropped_closed, row.delays].some((value) => value !== null && value !== undefined)
+              const dirty = dirtyDates.includes(date)
+              const isSelected = selectedDate === date
+              return <button type="button" key={date} className={`statistics-day-cell ${isSelected ? 'selected' : ''} ${problems > 0 ? 'has-problems' : ''} ${delays > 0 ? 'has-delays' : ''} ${dirty ? 'is-dirty' : ''} ${hasData ? 'has-data' : ''}`} onClick={() => onSelectDate(date)} aria-pressed={isSelected} aria-label={`${dateLabel(date)}: ${total} рейсов, ${Math.max(0, problems)} проблемных, ${delays} опозданий`}>
+                <span className="statistics-day-number">{dayNumber}</span>
+                <span className="statistics-day-total">{hasData ? <><strong>{total}</strong><small>рейсов</small></> : <small className="statistics-no-data">Нет данных</small>}</span>
+                <span className="statistics-day-indicators">
+                  {problems > 0 && <i className="day-indicator problem" title={`Проблемные рейсы: ${problems}`}>{problems} пробл.</i>}
+                  {delays > 0 && <i className="day-indicator delay" title={`Опоздания: ${delays}`}>{delays} опозд.</i>}
+                  {dirty && <i className="day-indicator pending">Не сохранено</i>}
+                  {!problems && !delays && !dirty && hasData && <i className="day-indicator clean">Без отклонений</i>}
+                </span>
+              </button>
+            })}
+          </div>
+        </div>
+        <div className="statistics-calendar-legend"><span><i className="legend-dot clean"/> Данные внесены</span><span><i className="legend-dot problem"/> Есть проблемы</span><span><i className="legend-dot delay"/> Есть опоздания</span><span><i className="legend-dot pending"/> Не сохранено</span></div>
+        <div className="statistics-month-foot"><span>Итого за месяц</span><strong>{totals.total_flights} рейсов</strong><strong className={problemCount > 0 ? 'statistics-problem-value' : ''}>{problemCount} проблемных</strong><strong>{totals.delays} опозданий</strong></div>
       </section>
-      <aside className="surface-card statistics-issues-card">
-        <div className="statistics-card-heading"><div><h3>Разбор проблемных рейсов</h3><p>{dateLabel(selectedDate, { day: 'numeric', month: 'long', year: 'numeric' })}</p></div><span className="statistics-issue-count">{issues.length}</span></div>
-        <form className="statistics-issue-form" onSubmit={submitIssue}>
-          <div className="statistics-form-title">{editingId ? 'Редактирование события' : 'Добавить событие'}</div>
-          <label>Тип события<select value={draft.event_type} onChange={(e) => setDraft({ ...draft, event_type: e.target.value as StatisticsIssueType })}><option value="disruption">Срыв</option><option value="dropped">Скинуто</option><option value="not_redeemed">Не выкуплено</option><option value="delay">Опоздание</option></select></label>
-          <div className="statistics-form-two"><label>Номер рейса<input value={draft.trip_number} onChange={(e) => setDraft({ ...draft, trip_number: e.target.value })} placeholder="Например, 00-00001234" required/></label><label>Маршрут<input value={draft.route} onChange={(e) => setDraft({ ...draft, route: e.target.value })} placeholder="Подольск — Иваново" required/></label></div>
-          <div className="statistics-form-two"><label>Ответственная сторона<select value={draft.responsible_party} onChange={(e) => setDraft({ ...draft, responsible_party: e.target.value })}><option>Перевозчик</option><option>РЦ</option><option>БЕ</option><option>Заказчик</option><option>Другое</option><option>Не установлена</option></select></label><label>Перевозчик / контрагент<input value={draft.carrier} onChange={(e) => setDraft({ ...draft, carrier: e.target.value })} placeholder="ИП / организация"/></label></div>
-          <div className="statistics-form-two"><label>Сумма рейса, ₽<input type="number" min="0" step="0.01" value={draft.amount} onChange={(e) => setDraft({ ...draft, amount: e.target.value })} placeholder="0,00"/></label><label>20% от суммы, ₽<input value={penalty.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} readOnly/></label></div>
-          <label className="statistics-checkbox"><input type="checkbox" checked={draft.flag_20_percent} onChange={(e) => setDraft({ ...draft, flag_20_percent: e.target.checked })}/> Отметка по сумме 20%</label>
-          <label>Причина и комментарий<textarea rows={2} value={draft.comment} onChange={(e) => setDraft({ ...draft, comment: e.target.value })} placeholder="Опишите обстоятельства события"/></label>
-          <div className="statistics-form-actions"><button type="submit" className="button button-primary" disabled={issueSaving}>{issueSaving ? 'Сохраняем…' : editingId ? 'Сохранить изменения' : 'Добавить в разбор'}</button>{editingId && <button type="button" className="button button-secondary" onClick={() => { setEditingId(null); setDraft(emptyStatisticsIssueDraft()) }}>Отмена</button>}</div>
-        </form>
-        <div className="statistics-issues-list-heading">События за день</div>
-        {issuesLoading ? <div className="statistics-empty">Загружаем записи…</div> : issues.length === 0 ? <div className="statistics-empty">За этот день проблемные рейсы не добавлены.</div> : <div className="statistics-issues-list">{issues.map((issue) => <article className="statistics-issue-item" key={issue.id}>
-          <div className="statistics-issue-top"><span className={`statistics-event-type type-${issue.event_type}`}>{eventLabels[issue.event_type]}</span><div className="statistics-issue-actions"><button type="button" onClick={() => editIssue(issue)} title="Редактировать запись"><Pencil size={13}/></button><button type="button" onClick={() => { if (window.confirm('Удалить запись о проблемном рейсе?')) onDeleteIssue(issue.id) }} title="Удалить запись"><Trash2 size={13}/></button></div></div>
-          <strong>{issue.trip_number}</strong><span className="statistics-issue-route">{issue.route}</span><div className="statistics-issue-meta"><span>{issue.responsible_party}</span>{issue.carrier && <span>{issue.carrier}</span>}</div>
-          {(Number(issue.amount) > 0) && <div className="statistics-issue-money">Рейс: {Number(issue.amount).toLocaleString('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 2 })} · 20%: {Number(issue.amount_20_percent).toLocaleString('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 2 })}{issue.flag_20_percent ? ' · отмечено' : ''}</div>}
-          {issue.comment && <p>{issue.comment}</p>}
-        </article>)}</div>}
-      </aside>
+      <div className="statistics-side-stack">
+        <section className="surface-card statistics-day-editor">
+          <div className="statistics-card-heading"><div><h3>Показатели дня</h3><p>{selectedRow ? dateLabel(selectedRow.stat_date, { day: 'numeric', month: 'long', year: 'numeric' }) : 'Дата не выбрана'}</p></div><span className={`statistics-save-state ${selectedDirty ? 'dirty' : selectedSaved ? 'saved' : ''}`}>{savingDate === selectedRow?.stat_date ? 'Сохранение…' : selectedDirty ? 'Есть изменения' : selectedSaved ? 'Сохранено' : 'Не заполнено'}</span></div>
+          {selectedRow && <>
+            <div className="statistics-day-fields">{fieldDefs.map(({ field, label }) => <label className="statistics-day-field" key={field}><span>{label}</span>{fieldInput(selectedRow, field, label)}</label>)}</div>
+            {selectedInvalidClosed && <div className="statistics-day-validation"><AlertCircle size={14}/> «Закрыто скинутых» не может быть больше значения «Скинуто».</div>}
+            <div className="statistics-day-metrics">
+              <div><span>% не выкуплено</span><strong>{pct(selectedNotRedeemed, selectedTotal)}</strong></div>
+              <div><span>% срывов</span><strong>{pct(selectedDisruptions, selectedTotal)}</strong></div>
+              <div><span>% скинуто</span><strong>{pct(selectedDropped, selectedTotal)}</strong></div>
+              <div><span>% опозданий</span><strong>{pct(selectedDelays, selectedTotal)}</strong></div>
+              <div className="metric-alert"><span>Проблемные рейсы</span><strong>{Math.max(0, selectedProblem)}</strong></div>
+              <div><span>Доля проблемных</span><strong>{pct(selectedProblem, selectedTotal)}</strong></div>
+            </div>
+            <div className="statistics-day-save"><span>{selectedDirty ? 'Сохраните изменения, чтобы они стали доступны в месячной статистике.' : 'Показатели этого дня можно изменить в любой момент.'}</span><button type="button" className="button button-primary" disabled={!selectedDirty || selectedInvalidClosed || loading || savingDate === selectedRow.stat_date} onClick={() => void onSaveRow(selectedRow)}>{savingDate === selectedRow.stat_date ? <><span className="spinner"/> Сохраняем</> : <><Save size={14}/> Сохранить день</>}</button></div>
+          </>}
+        </section>
+        <aside className="surface-card statistics-issues-card">
+          <div className="statistics-card-heading"><div><h3>Разбор проблемных рейсов</h3><p>{dateLabel(selectedDate, { day: 'numeric', month: 'long', year: 'numeric' })}</p></div><span className="statistics-issue-count">{issues.length}</span></div>
+          <form className="statistics-issue-form" onSubmit={submitIssue}>
+            <div className="statistics-form-title">{editingId ? 'Редактирование события' : 'Добавить событие'}</div>
+            <label>Тип события<select value={draft.event_type} onChange={(e) => setDraft({ ...draft, event_type: e.target.value as StatisticsIssueType })}><option value="disruption">Срыв</option><option value="dropped">Скинуто</option><option value="not_redeemed">Не выкуплено</option><option value="delay">Опоздание</option></select></label>
+            <div className="statistics-form-two"><label>Номер рейса<input value={draft.trip_number} onChange={(e) => setDraft({ ...draft, trip_number: e.target.value })} placeholder="Например, 00-00001234" required/></label><label>Маршрут<input value={draft.route} onChange={(e) => setDraft({ ...draft, route: e.target.value })} placeholder="Подольск — Иваново" required/></label></div>
+            <div className="statistics-form-two"><label>Ответственная сторона<select value={draft.responsible_party} onChange={(e) => setDraft({ ...draft, responsible_party: e.target.value })}><option>Перевозчик</option><option>РЦ</option><option>БЕ</option><option>Заказчик</option><option>Другое</option><option>Не установлена</option></select></label><label>Перевозчик / контрагент<input value={draft.carrier} onChange={(e) => setDraft({ ...draft, carrier: e.target.value })} placeholder="ИП / организация"/></label></div>
+            <div className="statistics-form-two"><label>Сумма рейса, ₽<input type="number" min="0" step="0.01" value={draft.amount} onChange={(e) => setDraft({ ...draft, amount: e.target.value })} placeholder="0,00"/></label><label>20% от суммы, ₽<input value={penalty.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} readOnly/></label></div>
+            <label className="statistics-checkbox"><input type="checkbox" checked={draft.flag_20_percent} onChange={(e) => setDraft({ ...draft, flag_20_percent: e.target.checked })}/> Отметка по сумме 20%</label>
+            <label>Причина и комментарий<textarea rows={2} value={draft.comment} onChange={(e) => setDraft({ ...draft, comment: e.target.value })} placeholder="Опишите обстоятельства события"/></label>
+            <div className="statistics-form-actions"><button type="submit" className="button button-primary" disabled={issueSaving}>{issueSaving ? 'Сохраняем…' : editingId ? 'Сохранить изменения' : 'Добавить в разбор'}</button>{editingId && <button type="button" className="button button-secondary" onClick={() => { setEditingId(null); setDraft(emptyStatisticsIssueDraft()) }}>Отмена</button>}</div>
+          </form>
+          <div className="statistics-issues-list-heading">События за день</div>
+          {issuesLoading ? <div className="statistics-empty">Загружаем записи…</div> : issues.length === 0 ? <div className="statistics-empty">За этот день проблемные рейсы не добавлены.</div> : <div className="statistics-issues-list">{issues.map((issue) => <article className="statistics-issue-item" key={issue.id}>
+            <div className="statistics-issue-top"><span className={`statistics-event-type type-${issue.event_type}`}>{eventLabels[issue.event_type]}</span><div className="statistics-issue-actions"><button type="button" onClick={() => editIssue(issue)} title="Редактировать запись"><Pencil size={13}/></button><button type="button" onClick={() => { if (window.confirm('Удалить запись о проблемном рейсе?')) onDeleteIssue(issue.id) }} title="Удалить запись"><Trash2 size={13}/></button></div></div>
+            <strong>{issue.trip_number}</strong><span className="statistics-issue-route">{issue.route}</span><div className="statistics-issue-meta"><span>{issue.responsible_party}</span>{issue.carrier && <span>{issue.carrier}</span>}</div>
+            {(Number(issue.amount) > 0) && <div className="statistics-issue-money">Рейс: {Number(issue.amount).toLocaleString('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 2 })} · 20%: {Number(issue.amount_20_percent).toLocaleString('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 2 })}{issue.flag_20_percent ? ' · отмечено' : ''}</div>}
+            {issue.comment && <p>{issue.comment}</p>}
+          </article>)}</div>}
+        </aside>
+      </div>
     </div>
+    <div className="statistics-grid-footnote">Дневной «% скинуто» считается от всех скинутых рейсов; месячный — за вычетом закрытых скинутых. Опоздания учитываются отдельно и не входят в формулу проблемных рейсов.</div>
   </div>
 }
 
@@ -1391,7 +1443,7 @@ function getSubtitle(view: View, profile: Profile) {
   if (view === 'calendar') return 'Планирование основных и резервных транспортных слотов на ближайшие 30 дней.'
   if (view === 'reports') return 'Заявки, направления, типы груза и скорость закрытия за выбранный период.'
   if (view === 'requests') return 'Поиск, контроль статусов и работа с заявками за выбранный месяц.'
-  if (view === 'stats-journal') return 'Ежедневные показатели рейсов и разбор проблемных ситуаций за выбранный месяц.'
+  if (view === 'stats-journal') return 'Ежедневная статистика рейсов, контроль отклонений и разбор проблемных ситуаций.'
   if (view === 'users') return 'Создание учётных записей, редактирование ролей и управление доступом.'
   if (view === 'directory') return 'Добавление и редактирование бизнес-единиц и распределительных центров.'
   if (view === 'settings') return 'Настройка лимитов заявок и минимального срока предварительной записи.'
