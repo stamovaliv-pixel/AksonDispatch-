@@ -1,0 +1,481 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  AlertCircle, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight,
+  Clock3, Copy, Download, FileClock, Plus, RefreshCw, Save, Settings2,
+  ShieldCheck, Truck, Users, Warehouse, X
+} from 'lucide-react'
+import { supabase } from './lib/supabase'
+
+type RcPage = 'shipment' | 'references' | 'schedules'
+type RcProfile = { id: string; role: string; portal_role?: string | null; position_title?: string | null }
+type BusinessUnitOption = { id: string; code: string; name: string }
+type LoaderOption = { id: string; full_name: string; is_active: boolean }
+type VehicleOption = { id: string; vehicle_number: string; phone: string | null; is_active: boolean }
+type GateOption = { id: string; gate_name: string; sort_order: number; is_active: boolean }
+type ShipmentRow = {
+  id: string
+  shipment_date: string
+  business_unit_id: string
+  schedule_id: string | null
+  scheduled_sequence: number | null
+  is_extra: boolean
+  plan_time: string | null
+  trip_number: string | null
+  arrival_time: string | null
+  gate: string | null
+  loading_start: string | null
+  loading_end: string | null
+  departure_time: string | null
+  loader_id: string | null
+  vehicle_number: string | null
+  phone: string | null
+  kdkz: number | null
+  im_stock: number | null
+  total_kdkz_stock: number
+  kdk: number | null
+  auto_fill_move: number | null
+  total_quantity: number
+  updated_at?: string
+}
+type ScheduleDraft = { id?: string; business_unit_id: string; weekday: number; machine_count: number; planned_time: string; is_active: boolean }
+
+const weekdays = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье']
+const weekShort = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
+const todayMsk = () => {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date())
+  const y = Number(parts.find((p) => p.type === 'year')?.value)
+  const m = Number(parts.find((p) => p.type === 'month')?.value)
+  const d = Number(parts.find((p) => p.type === 'day')?.value)
+  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+}
+const toISO = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+const parseISO = (value: string) => new Date(`${value}T00:00:00`)
+const monthLabel = (value: Date) => value.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' })
+const dateLong = (value: string) => parseISO(value).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', weekday: 'long' })
+const dateShort = (value: string) => parseISO(value).toLocaleDateString('ru-RU', { day: '2-digit', month: 'short' })
+const num = (value: number | null | undefined) => value === null || value === undefined ? '' : String(value)
+const normalizeTime = (value: string | null | undefined) => value ? value.slice(0, 5) : ''
+const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'Не удалось выполнить операцию.'
+const moneylessTotal = (row: ShipmentRow) => (Number(row.kdkz) || 0) + (Number(row.im_stock) || 0)
+const fullTotal = (row: ShipmentRow) => moneylessTotal(row) + (Number(row.kdk) || 0) + (Number(row.auto_fill_move) || 0)
+const dispatcherDone = (row: ShipmentRow) => Boolean(row.business_unit_id && (row.is_extra || row.plan_time) && row.trip_number && row.arrival_time && row.gate && row.vehicle_number && row.phone)
+const shiftDone = (row: ShipmentRow) => Boolean(row.loading_start && row.loading_end && row.departure_time && row.loader_id && row.kdkz !== null && row.im_stock !== null && row.kdk !== null && row.auto_fill_move !== null)
+
+export default function RcShipmentModule({ page, profile, onNotice, onError }: {
+  page: RcPage
+  profile: RcProfile
+  onNotice: (message: string) => void
+  onError: (message: string) => void
+}) {
+  const portalRole = profile.portal_role || profile.role
+  const allFields = portalRole === 'admin' || portalRole === 'super_admin' || (portalRole === 'dispatcher' && profile.position_title === 'Руководитель РЦ')
+  const dispatcherFields = allFields || (portalRole === 'dispatcher' && (!profile.position_title || profile.position_title === 'Диспетчер'))
+  const shiftFields = allFields || (portalRole === 'dispatcher' && profile.position_title === 'Старший смены РЦ')
+  const canCreate = allFields || (portalRole === 'dispatcher' && (!profile.position_title || profile.position_title === 'Диспетчер'))
+  const canManageReferences = allFields || (portalRole === 'dispatcher' && ['Диспетчер', 'Старший смены РЦ'].includes(profile.position_title || 'Диспетчер'))
+  const canManageSchedules = allFields
+  const observer = !dispatcherFields && !shiftFields
+
+  const [month, setMonth] = useState(() => {
+    const current = parseISO(todayMsk())
+    return new Date(current.getFullYear(), current.getMonth(), 1)
+  })
+  const [selectedDate, setSelectedDate] = useState(todayMsk())
+  const autoPlanAttempted = useRef<Set<string>>(new Set())
+  const [shipments, setShipments] = useState<ShipmentRow[]>([])
+  const [units, setUnits] = useState<BusinessUnitOption[]>([])
+  const [loaders, setLoaders] = useState<LoaderOption[]>([])
+  const [vehicles, setVehicles] = useState<VehicleOption[]>([])
+  const [gates, setGates] = useState<GateOption[]>([])
+  const [loading, setLoading] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [generating, setGenerating] = useState(false)
+  const [selectedShipmentId, setSelectedShipmentId] = useState<string | null>(null)
+  const [draft, setDraft] = useState<ShipmentRow | null>(null)
+  const [extraUnitId, setExtraUnitId] = useState('')
+  const [extraPlanTime, setExtraPlanTime] = useState('')
+  const [showExtraForm, setShowExtraForm] = useState(false)
+
+  const [loaderName, setLoaderName] = useState('')
+  const [editingLoaderId, setEditingLoaderId] = useState<string | null>(null)
+  const [vehicleDraft, setVehicleDraft] = useState({ id: '', vehicle_number: '', phone: '' })
+  const [gateName, setGateName] = useState('')
+  const [editingGateId, setEditingGateId] = useState<string | null>(null)
+  const [referenceSaving, setReferenceSaving] = useState(false)
+
+  const [scheduleRows, setScheduleRows] = useState<ScheduleDraft[]>([])
+  const [scheduleLoading, setScheduleLoading] = useState(false)
+  const [scheduleSaving, setScheduleSaving] = useState(false)
+
+  const monthStart = new Date(month.getFullYear(), month.getMonth(), 1)
+  const monthEnd = new Date(month.getFullYear(), month.getMonth() + 1, 0)
+  const rangeStart = toISO(monthStart)
+  const rangeEnd = toISO(monthEnd)
+  const monthDays = useMemo(() => {
+    const offset = (monthStart.getDay() + 6) % 7
+    const count = Math.ceil((offset + monthEnd.getDate()) / 7) * 7
+    return Array.from({ length: count }, (_, i) => {
+      const day = new Date(monthStart)
+      day.setDate(1 - offset + i)
+      return day
+    })
+  }, [monthStart.getFullYear(), monthStart.getMonth()])
+  const selectedRows = useMemo(() => shipments.filter((row) => row.shipment_date === selectedDate).sort((a, b) => {
+    const unitA = units.find((u) => u.id === a.business_unit_id)?.name || ''
+    const unitB = units.find((u) => u.id === b.business_unit_id)?.name || ''
+    return unitA.localeCompare(unitB, 'ru') || Number(a.is_extra) - Number(b.is_extra) || (a.trip_number || '').localeCompare(b.trip_number || '', 'ru')
+  }), [shipments, selectedDate, units])
+  const selectedRow = useMemo(() => selectedRows.find((row) => row.id === selectedShipmentId) || null, [selectedRows, selectedShipmentId])
+  const dirtyFields = [
+    ...(dispatcherFields ? ['business_unit_id','plan_time','trip_number','arrival_time','gate','vehicle_number','phone'] as (keyof ShipmentRow)[] : []),
+    ...(shiftFields ? ['loading_start','loading_end','departure_time','loader_id','kdkz','im_stock','kdk','auto_fill_move'] as (keyof ShipmentRow)[] : [])
+  ]
+  const draftIsDirty = Boolean(draft && selectedRow && dirtyFields.some((field) => draft[field] !== selectedRow[field]))
+  function confirmDiscardDraft() {
+    return !draftIsDirty || window.confirm('Есть несохранённые изменения в карточке рейса. Отменить их и перейти дальше?')
+  }
+  const monthTotals = useMemo(() => ({
+    trips: shipments.length,
+    extra: shipments.filter((row) => row.is_extra).length,
+    dispatchDone: shipments.filter(dispatcherDone).length,
+    shiftDone: shipments.filter(shiftDone).length,
+    quantity: shipments.reduce((sum, row) => sum + fullTotal(row), 0)
+  }), [shipments])
+
+  async function loadLookups() {
+    if (!supabase) return
+    const [unitResult, loaderResult, vehicleResult, gateResult] = await Promise.all([
+      supabase.from('business_units').select('id,code,name').eq('kind', 'BE').eq('is_active', true).order('code'),
+      supabase.from('rc_shipment_loaders').select('id,full_name,is_active').order('full_name'),
+      supabase.from('rc_shipment_vehicles').select('id,vehicle_number,phone,is_active').order('vehicle_number'),
+      supabase.from('rc_shipment_gates').select('id,gate_name,sort_order,is_active').order('sort_order').order('gate_name')
+    ])
+    const failed = [unitResult.error, loaderResult.error, vehicleResult.error, gateResult.error].find(Boolean)
+    if (failed) onError(`Не удалось загрузить справочники отгрузки. Проверьте миграцию 0016_rc_shipment_module.sql. ${failed.message}`)
+    setUnits((unitResult.data || []) as BusinessUnitOption[])
+    setLoaders((loaderResult.data || []) as LoaderOption[])
+    setVehicles((vehicleResult.data || []) as VehicleOption[])
+    setGates((gateResult.data || []) as GateOption[])
+  }
+
+  async function loadShipments() {
+    if (!supabase) return
+    setLoading(true)
+    const { data, error } = await supabase.from('rc_shipments')
+      .select('id,shipment_date,business_unit_id,schedule_id,scheduled_sequence,is_extra,plan_time,trip_number,arrival_time,gate,loading_start,loading_end,departure_time,loader_id,vehicle_number,phone,kdkz,im_stock,total_kdkz_stock,kdk,auto_fill_move,total_quantity,updated_at')
+      .gte('shipment_date', rangeStart).lte('shipment_date', rangeEnd)
+      .order('shipment_date', { ascending: true }).order('created_at', { ascending: true })
+    if (error) onError(`Не удалось загрузить отгрузки: ${error.message}. Убедитесь, что применена миграция 0016.`)
+    else setShipments((data || []) as ShipmentRow[])
+    setLoading(false)
+  }
+
+  async function loadSchedules() {
+    if (!supabase) return
+    setScheduleLoading(true)
+    const { data, error } = await supabase.from('rc_shipment_schedules')
+      .select('id,business_unit_id,weekday,machine_count,planned_time,is_active')
+    if (error) onError(`Не удалось загрузить графики машин: ${error.message}`)
+    else setScheduleRows((data || []).map((row: any) => ({
+      id: row.id, business_unit_id: row.business_unit_id, weekday: row.weekday,
+      machine_count: row.machine_count, planned_time: row.planned_time || '', is_active: row.is_active
+    })))
+    setScheduleLoading(false)
+  }
+
+  useEffect(() => { void loadLookups() }, [profile.id])
+  useEffect(() => {
+    if (page === 'shipment') void loadShipments()
+    if (page === 'schedules') void loadSchedules()
+  }, [page, month.getTime(), profile.id])
+  // For today and future dates, generate scheduled rows on first opening.
+  // Past dates remain manual to avoid retroactively creating historical trips.
+  useEffect(() => {
+    if (page !== 'shipment' || !canCreate || !supabase || selectedDate < todayMsk() || selectedRows.some((row) => !row.is_extra)) return
+    if (autoPlanAttempted.current.has(selectedDate)) return
+    autoPlanAttempted.current.add(selectedDate)
+    let active = true
+    void (async () => {
+      setGenerating(true)
+      const { data, error } = await supabase.rpc('generate_rc_shipment_plan', { p_shipment_date: selectedDate })
+      if (!active) return
+      if (error) onError(`Не удалось автоматически сформировать план: ${error.message}`)
+      else if (Number((data as any)?.inserted ?? 0) > 0) {
+        onNotice(`По графику автоматически добавлено рейсов: ${Number((data as any).inserted)}.`)
+        await loadShipments()
+      }
+      if (active) setGenerating(false)
+    })()
+    return () => { active = false }
+  }, [page, canCreate, selectedDate, selectedRows.map((row) => row.id).join('|')])
+  useEffect(() => {
+    if (selectedRows.length && !selectedRows.some((row) => row.id === selectedShipmentId)) setSelectedShipmentId(selectedRows[0].id)
+    if (!selectedRows.length) { setSelectedShipmentId(null); setDraft(null) }
+  }, [selectedDate, selectedRows.map((row) => row.id).join('|')])
+  useEffect(() => { setDraft(selectedRow ? { ...selectedRow } : null) }, [selectedRow])
+
+  function changeMonth(delta: number) {
+    if (!confirmDiscardDraft()) return
+    const nextMonth = new Date(month.getFullYear(), month.getMonth() + delta, 1)
+    const maxDay = new Date(nextMonth.getFullYear(), nextMonth.getMonth() + 1, 0).getDate()
+    const currentDay = parseISO(selectedDate).getDate()
+    const nextDate = toISO(new Date(nextMonth.getFullYear(), nextMonth.getMonth(), Math.min(currentDay, maxDay)))
+    setMonth(nextMonth)
+    setSelectedDate(nextDate)
+    setSelectedShipmentId(null)
+    setShowExtraForm(false)
+  }
+  function updateDraft<K extends keyof ShipmentRow>(key: K, value: ShipmentRow[K]) {
+    setDraft((current) => current ? { ...current, [key]: value } : current)
+  }
+  function dayRows(date: string) { return shipments.filter((row) => row.shipment_date === date) }
+
+  async function generatePlan() {
+    if (!supabase || !canCreate || !confirmDiscardDraft()) return
+    setGenerating(true)
+    const { data, error } = await supabase.rpc('generate_rc_shipment_plan', { p_shipment_date: selectedDate })
+    if (error) onError(`Не удалось сформировать план на ${dateShort(selectedDate)}: ${error.message}`)
+    else {
+      const count = Number((data as any)?.inserted ?? 0)
+      onNotice(count ? `Добавлено плановых рейсов: ${count}.` : 'Новых плановых рейсов нет: проверьте график на этот день или строки уже сформированы.')
+      await loadShipments()
+    }
+    setGenerating(false)
+  }
+
+  async function addExtra() {
+    if (!supabase || !canCreate || !confirmDiscardDraft()) return
+    if (!extraUnitId) { onError('Выберите бизнес-единицу для дополнительного рейса.'); return }
+    setGenerating(true)
+    const { data, error } = await supabase.from('rc_shipments').insert({
+      shipment_date: selectedDate, business_unit_id: extraUnitId, is_extra: true,
+      plan_time: extraPlanTime.trim() || null
+    }).select('id').single()
+    if (error) onError(`Не удалось добавить дополнительный рейс: ${error.message}`)
+    else {
+      onNotice('Дополнительный рейс добавлен.')
+      setShowExtraForm(false); setExtraUnitId(''); setExtraPlanTime('')
+      await loadShipments()
+      if (data?.id) setSelectedShipmentId(data.id)
+    }
+    setGenerating(false)
+  }
+
+  async function saveShipment() {
+    if (!supabase || !draft) return
+    const payload: Record<string, unknown> = {}
+    if (dispatcherFields) {
+      payload.business_unit_id = draft.business_unit_id
+      payload.plan_time = draft.plan_time?.trim() || null
+      payload.trip_number = draft.trip_number?.trim() || null
+      payload.arrival_time = normalizeTime(draft.arrival_time) || null
+      payload.gate = draft.gate?.trim() || null
+      payload.vehicle_number = draft.vehicle_number?.trim() || null
+      payload.phone = draft.phone?.trim() || null
+    }
+    if (shiftFields) {
+      payload.loading_start = normalizeTime(draft.loading_start) || null
+      payload.loading_end = normalizeTime(draft.loading_end) || null
+      payload.departure_time = normalizeTime(draft.departure_time) || null
+      payload.loader_id = draft.loader_id || null
+      payload.kdkz = draft.kdkz === null ? null : Number(draft.kdkz)
+      payload.im_stock = draft.im_stock === null ? null : Number(draft.im_stock)
+      payload.kdk = draft.kdk === null ? null : Number(draft.kdk)
+      payload.auto_fill_move = draft.auto_fill_move === null ? null : Number(draft.auto_fill_move)
+    }
+    if (!Object.keys(payload).length) return
+    setSaving(true)
+    const { error } = await supabase.from('rc_shipments').update(payload).eq('id', draft.id)
+    if (error) onError(`Не удалось сохранить рейс: ${error.message}`)
+    else {
+      onNotice('Данные рейса сохранены.')
+      await loadShipments()
+    }
+    setSaving(false)
+  }
+
+  async function toggleActive(table: 'rc_shipment_loaders' | 'rc_shipment_vehicles' | 'rc_shipment_gates', id: string, value: boolean) {
+    if (!supabase || !canManageReferences) return
+    const { error } = await supabase.from(table).update({ is_active: value, updated_by: profile.id }).eq('id', id)
+    if (error) onError(`Не удалось изменить запись справочника: ${error.message}`)
+    else { onNotice(value ? 'Запись активирована.' : 'Запись скрыта из списков выбора.'); await loadLookups() }
+  }
+
+  async function saveLoader() {
+    if (!supabase || !canManageReferences) return
+    const fullName = loaderName.trim().replace(/\s+/g, ' ')
+    if (fullName.length < 2) { onError('Укажите ФИО грузчика.'); return }
+    setReferenceSaving(true)
+    const result = editingLoaderId
+      ? await supabase.from('rc_shipment_loaders').update({ full_name: fullName, updated_by: profile.id }).eq('id', editingLoaderId)
+      : await supabase.from('rc_shipment_loaders').insert({ full_name: fullName, created_by: profile.id })
+    if (result.error) onError(`Не удалось сохранить грузчика: ${result.error.message}`)
+    else { setLoaderName(''); setEditingLoaderId(null); onNotice(editingLoaderId ? 'ФИО грузчика обновлено.' : 'Грузчик добавлен в справочник.'); await loadLookups() }
+    setReferenceSaving(false)
+  }
+
+  async function saveVehicle() {
+    if (!supabase || !canManageReferences) return
+    const vehicleNumber = vehicleDraft.vehicle_number.trim().replace(/\s+/g, ' ').toUpperCase()
+    if (vehicleNumber.length < 2) { onError('Укажите номер автомобиля.'); return }
+    setReferenceSaving(true)
+    const payload = { vehicle_number: vehicleNumber, phone: vehicleDraft.phone.trim() || null, updated_by: profile.id }
+    const result = vehicleDraft.id
+      ? await supabase.from('rc_shipment_vehicles').update(payload).eq('id', vehicleDraft.id)
+      : await supabase.from('rc_shipment_vehicles').insert({ ...payload, created_by: profile.id })
+    if (result.error) onError(`Не удалось сохранить автомобиль: ${result.error.message}`)
+    else { setVehicleDraft({ id: '', vehicle_number: '', phone: '' }); onNotice(vehicleDraft.id ? 'Автомобиль обновлён.' : 'Автомобиль добавлен в справочник.'); await loadLookups() }
+    setReferenceSaving(false)
+  }
+
+  async function saveGate() {
+    if (!supabase || !canManageReferences) return
+    const name = gateName.trim()
+    if (!name) { onError('Укажите номер или название ворот.'); return }
+    setReferenceSaving(true)
+    const result = editingGateId
+      ? await supabase.from('rc_shipment_gates').update({ gate_name: name, updated_by: profile.id }).eq('id', editingGateId)
+      : await supabase.from('rc_shipment_gates').insert({ gate_name: name, created_by: profile.id, sort_order: gates.length + 1 })
+    if (result.error) onError(`Не удалось сохранить ворота: ${result.error.message}`)
+    else { setGateName(''); setEditingGateId(null); onNotice(editingGateId ? 'Ворота обновлены.' : 'Ворота добавлены.'); await loadLookups() }
+    setReferenceSaving(false)
+  }
+
+  function scheduleValue(unitId: string, weekday: number) {
+    return scheduleRows.find((row) => row.business_unit_id === unitId && row.weekday === weekday)
+      || { business_unit_id: unitId, weekday, machine_count: 0, planned_time: '', is_active: true }
+  }
+  function changeSchedule(unitId: string, weekday: number, patch: Partial<ScheduleDraft>) {
+    setScheduleRows((current) => {
+      const existing = current.find((row) => row.business_unit_id === unitId && row.weekday === weekday)
+      if (existing) return current.map((row) => row.business_unit_id === unitId && row.weekday === weekday ? { ...row, ...patch } : row)
+      return [...current, { business_unit_id: unitId, weekday, machine_count: 0, planned_time: '', is_active: true, ...patch }]
+    })
+  }
+  async function saveSchedules() {
+    if (!supabase || !canManageSchedules) return
+    const payload = units.flatMap((unit) => Array.from({ length: 7 }, (_, index) => {
+      const row = scheduleValue(unit.id, index + 1)
+      return {
+        business_unit_id: unit.id, weekday: index + 1, machine_count: Math.max(0, Math.min(300, Math.floor(Number(row.machine_count) || 0))),
+        planned_time: row.planned_time.trim() || null, is_active: (Number(row.machine_count) || 0) > 0, updated_by: profile.id
+      }
+    }))
+    setScheduleSaving(true)
+    const { error } = await supabase.from('rc_shipment_schedules').upsert(payload, { onConflict: 'business_unit_id,weekday' })
+    if (error) onError(`Не удалось сохранить график машин: ${error.message}`)
+    else { onNotice('График машин сохранён. Новые значения применятся при формировании будущих дат; созданные рейсы не изменятся.'); await loadSchedules() }
+    setScheduleSaving(false)
+  }
+
+  if (page === 'references') return <div className="rc-module-content"><div className="rc-module-intro"><span className="rc-eyebrow">РАСПРЕДЕЛИТЕЛЬНЫЙ ЦЕНТР</span><h2>Справочники отгрузки</h2><p>Повторяющиеся значения выбираются из списка. Это сокращает ручной ввод и снижает количество ошибок.</p></div>
+    {!canManageReferences && <div className="rc-readonly-note"><ShieldCheck size={16}/> Доступен просмотр справочников. Изменять их могут диспетчерские и руководящие роли РЦ.</div>}
+    <div className="rc-reference-grid">
+      <section className="surface-card rc-reference-card"><div className="rc-section-head"><div><h3><Users size={17}/> Грузчики</h3><p>ФИО для выбора в карточке рейса</p></div><span className="rc-count">{loaders.length}</span></div>
+        {canManageReferences && <div className="rc-reference-form"><input value={loaderName} onChange={(e) => setLoaderName(e.target.value)} placeholder="Фамилия Имя Отчество" maxLength={180}/><button className="button button-primary" onClick={() => void saveLoader()} disabled={referenceSaving}><Plus size={14}/>{editingLoaderId ? 'Сохранить' : 'Добавить'}</button>{editingLoaderId && <button className="icon-button" title="Отменить редактирование" onClick={() => { setEditingLoaderId(null); setLoaderName('') }}><X size={15}/></button>}</div>}
+        <div className="rc-reference-list">{loaders.map((item) => <div className={`rc-reference-row ${item.is_active ? '' : 'inactive'}`} key={item.id}><span>{item.full_name}{!item.is_active && <small>Неактивен</small>}</span>{canManageReferences && <div><button className="icon-button small" title="Редактировать" onClick={() => { setEditingLoaderId(item.id); setLoaderName(item.full_name) }}><Settings2 size={13}/></button><button className="icon-button small" title={item.is_active ? 'Убрать из списка выбора' : 'Вернуть в список выбора'} onClick={() => void toggleActive('rc_shipment_loaders', item.id, !item.is_active)}>{item.is_active ? <X size={13}/> : <CheckCircle2 size={13}/>}</button></div>}</div>)}{!loaders.length && <div className="rc-empty-small">Справочник грузчиков пока пуст.</div>}</div>
+      </section>
+
+      <section className="surface-card rc-reference-card"><div className="rc-section-head"><div><h3><Truck size={17}/> Автомобили</h3><p>Госномер и связанный телефон</p></div><span className="rc-count">{vehicles.length}</span></div>
+        {canManageReferences && <div className="rc-reference-form rc-reference-form-stack"><input value={vehicleDraft.vehicle_number} onChange={(e) => setVehicleDraft({ ...vehicleDraft, vehicle_number: e.target.value })} placeholder="Номер автомобиля" maxLength={40}/><input value={vehicleDraft.phone} onChange={(e) => setVehicleDraft({ ...vehicleDraft, phone: e.target.value })} placeholder="Номер телефона" maxLength={40}/><button className="button button-primary" onClick={() => void saveVehicle()} disabled={referenceSaving}><Plus size={14}/>{vehicleDraft.id ? 'Сохранить' : 'Добавить'}</button>{vehicleDraft.id && <button className="button button-secondary" onClick={() => setVehicleDraft({ id: '', vehicle_number: '', phone: '' })}>Отмена</button>}</div>}
+        <div className="rc-reference-list">{vehicles.map((item) => <div className={`rc-reference-row ${item.is_active ? '' : 'inactive'}`} key={item.id}><span><strong>{item.vehicle_number}</strong><small>{item.phone || 'Телефон не указан'}{!item.is_active ? ' · Неактивен' : ''}</small></span>{canManageReferences && <div><button className="icon-button small" title="Редактировать" onClick={() => setVehicleDraft({ id: item.id, vehicle_number: item.vehicle_number, phone: item.phone || '' })}><Settings2 size={13}/></button><button className="icon-button small" title={item.is_active ? 'Убрать из списка выбора' : 'Вернуть в список выбора'} onClick={() => void toggleActive('rc_shipment_vehicles', item.id, !item.is_active)}>{item.is_active ? <X size={13}/> : <CheckCircle2 size={13}/>}</button></div>}</div>)}{!vehicles.length && <div className="rc-empty-small">Справочник автомобилей пока пуст.</div>}</div>
+      </section>
+
+      <section className="surface-card rc-reference-card"><div className="rc-section-head"><div><h3><Warehouse size={17}/> Ворота</h3><p>Список доступных ворот РЦ</p></div><span className="rc-count">{gates.length}</span></div>
+        {canManageReferences && <div className="rc-reference-form"><input value={gateName} onChange={(e) => setGateName(e.target.value)} placeholder="Например, 1" maxLength={40}/><button className="button button-primary" onClick={() => void saveGate()} disabled={referenceSaving}><Plus size={14}/>{editingGateId ? 'Сохранить' : 'Добавить'}</button>{editingGateId && <button className="icon-button" title="Отмена" onClick={() => { setEditingGateId(null); setGateName('') }}><X size={15}/></button>}</div>}
+        <div className="rc-reference-list">{gates.map((item) => <div className={`rc-reference-row ${item.is_active ? '' : 'inactive'}`} key={item.id}><span>{item.gate_name}{!item.is_active && <small>Неактивны</small>}</span>{canManageReferences && <div><button className="icon-button small" title="Редактировать" onClick={() => { setEditingGateId(item.id); setGateName(item.gate_name) }}><Settings2 size={13}/></button><button className="icon-button small" title={item.is_active ? 'Убрать из списка выбора' : 'Вернуть в список выбора'} onClick={() => void toggleActive('rc_shipment_gates', item.id, !item.is_active)}>{item.is_active ? <X size={13}/> : <CheckCircle2 size={13}/>}</button></div>}</div>)}{!gates.length && <div className="rc-empty-small">Справочник ворот пока пуст.</div>}</div>
+      </section>
+    </div>
+  </div>
+
+  if (page === 'schedules') return <div className="rc-module-content"><div className="rc-module-intro"><span className="rc-eyebrow">РАСПРЕДЕЛИТЕЛЬНЫЙ ЦЕНТР</span><h2>Графики машин</h2><p>Плановое количество машин для каждой БЕ по дням недели. Для сегодняшних и будущих дат система автоматически создаёт строки по графику при открытии дня.</p></div>
+    {!canManageSchedules && <div className="rc-readonly-note"><ShieldCheck size={16}/> Графики доступны для просмотра. Изменять план может руководитель РЦ или администратор.</div>}
+    <section className="surface-card rc-schedule-card"><div className="rc-schedule-toolbar"><div><strong>Недельный план по БЕ</strong><small>План применяется при формировании новых дат. Уже созданные рейсы не изменяются.</small></div><button className="button button-primary" onClick={() => void saveSchedules()} disabled={!canManageSchedules || scheduleSaving || scheduleLoading || !units.length}><Save size={14}/>{scheduleSaving ? 'Сохраняем…' : 'Сохранить график'}</button></div>
+      {scheduleLoading ? <div className="rc-loading"><RefreshCw size={17}/> Загружаем графики…</div> : !units.length ? <div className="rc-empty-state">В справочнике пока нет активных бизнес-единиц.</div> : <div className="rc-schedule-units">{units.map((unit) => <div className="rc-schedule-unit" key={unit.id}><div className="rc-schedule-unit-title"><strong>{unit.name}</strong><span>{unit.code}</span></div><div className="rc-schedule-grid"><div className="rc-schedule-grid-head"><span>День недели</span><span>Машин</span><span>Плановое время</span></div>{weekdays.map((day, index) => { const row = scheduleValue(unit.id, index + 1); return <div className="rc-schedule-grid-row" key={day}><strong>{day}</strong><input aria-label={`${unit.name}: машин в ${day}`} type="number" min="0" max="300" step="1" value={row.machine_count} disabled={!canManageSchedules} onChange={(e) => changeSchedule(unit.id, index + 1, { machine_count: Number(e.target.value) || 0, is_active: true })}/><input aria-label={`${unit.name}: плановое время в ${day}`} type="text" placeholder="к 19:00" value={row.planned_time} maxLength={80} disabled={!canManageSchedules} onChange={(e) => changeSchedule(unit.id, index + 1, { planned_time: e.target.value })}/></div>})}</div></div>)}</div>}
+    </section>
+  </div>
+
+  const dayRowsTotal = selectedRows.length
+  return <div className="rc-module-content">
+    <div className="rc-module-intro"><span className="rc-eyebrow">РАСПРЕДЕЛИТЕЛЬНЫЙ ЦЕНТР</span><h2>Отгрузка</h2><p>Планирование и контроль рейсов РЦ. На текущие и будущие даты строки по графику создаются автоматически при открытии дня.</p></div>
+    <div className="rc-shipment-kpis">
+      <div><span>Всего рейсов</span><strong>{monthTotals.trips}</strong><small>За выбранный месяц</small></div>
+      <div><span>Дополнительные</span><strong>{monthTotals.extra}</strong><small>Рейсы сверх графика</small></div>
+      <div><span>Диспетчер заполнено</span><strong>{monthTotals.dispatchDone}<i> / {monthTotals.trips}</i></strong><small>План, рейс, время, ворота и авто</small></div>
+      <div><span>Сумма по «Итого»</span><strong>{monthTotals.quantity.toLocaleString('ru-RU')}</strong><small>По всем рейсам месяца</small></div>
+    </div>
+
+    <div className="rc-shipment-workspace">
+      <section className="surface-card rc-calendar-card">
+        <div className="rc-calendar-head"><div><h3><CalendarDays size={17}/> Календарь отгрузок</h3><p>Нажмите на дату, чтобы открыть рейсы</p></div><div className="rc-month-controls"><button className="icon-button small" onClick={() => changeMonth(-1)} title="Предыдущий месяц"><ChevronLeft size={15}/></button><strong>{monthLabel(month)}</strong><button className="icon-button small" onClick={() => changeMonth(1)} title="Следующий месяц"><ChevronRight size={15}/></button><button className="button button-secondary button-compact" onClick={() => { if (!confirmDiscardDraft()) return; const current = parseISO(todayMsk()); setMonth(new Date(current.getFullYear(), current.getMonth(), 1)); setSelectedDate(todayMsk()); setSelectedShipmentId(null); setShowExtraForm(false) }}>Сегодня</button></div></div>
+        <div className="rc-calendar-weekdays">{weekShort.map((day) => <span key={day}>{day}</span>)}</div>
+        <div className="rc-calendar-grid">{monthDays.map((day) => {
+          const date = toISO(day)
+          const isCurrentMonth = day.getMonth() === month.getMonth()
+          const rows = dayRows(date)
+          const extras = rows.filter((row) => row.is_extra).length
+          const complete = rows.filter(dispatcherDone).length
+          const isSelected = date === selectedDate
+          return <button type="button" key={date} className={`rc-calendar-day ${!isCurrentMonth ? 'outside' : ''} ${isSelected ? 'selected' : ''} ${date === todayMsk() ? 'today' : ''}`} onClick={() => { if (date === selectedDate || !confirmDiscardDraft()) return; if (!isCurrentMonth) setMonth(new Date(day.getFullYear(), day.getMonth(), 1)); setSelectedDate(date); setSelectedShipmentId(null); setShowExtraForm(false) }}>
+            <span className="rc-calendar-day-number">{day.getDate()}</span>
+            {rows.length ? <><strong>{rows.length} {rows.length === 1 ? 'рейс' : rows.length < 5 ? 'рейса' : 'рейсов'}</strong><small>{complete}/{rows.length} заполнено</small>{extras > 0 && <em>Доп: {extras}</em>}</> : <small className="rc-calendar-no-plan">Нет плана</small>}
+          </button>
+        })}</div>
+        <div className="rc-calendar-legend"><span><i className="rc-legend-dot rc-dot-complete"/> Данные диспетчера внесены</span><span><i className="rc-legend-dot rc-dot-extra"/> Дополнительный рейс</span></div>
+      </section>
+
+      <section className="rc-selected-day-panel">
+        <div className="surface-card rc-day-summary"><div className="rc-day-title"><div><span className="rc-eyebrow">ВЫБРАННАЯ ДАТА</span><h3>{dateLong(selectedDate)}</h3></div><span className="rc-day-total">{dayRowsTotal} <small>рейсов</small></span></div>
+          <div className="rc-day-actions">{canCreate && <button className="button button-secondary" onClick={() => void generatePlan()} disabled={generating}><CalendarDays size={14}/>{generating ? 'Формируем…' : 'Сформировать план'}</button>}{canCreate && <button className="button button-primary" onClick={() => setShowExtraForm((v) => !v)}><Plus size={14}/> Добавить «Доп»</button>}</div>
+          {showExtraForm && <div className="rc-extra-form"><label>Бизнес-единица<select value={extraUnitId} onChange={(e) => setExtraUnitId(e.target.value)}><option value="">Выберите БЕ</option>{units.map((unit) => <option key={unit.id} value={unit.id}>{unit.code} · {unit.name}</option>)}</select></label><label>Плановое время / условие<input value={extraPlanTime} onChange={(e) => setExtraPlanTime(e.target.value)} placeholder="Например, к 19:00" maxLength={80}/></label><button className="button button-primary" onClick={() => void addExtra()} disabled={generating || !extraUnitId}>Создать рейс</button><button className="button button-secondary" onClick={() => setShowExtraForm(false)}>Отмена</button></div>}
+          <div className="rc-day-kpis"><div><span>Заполнено диспетчером</span><strong>{selectedRows.filter(dispatcherDone).length}/{dayRowsTotal}</strong></div><div><span>Заполнено старшим смены</span><strong>{selectedRows.filter(shiftDone).length}/{dayRowsTotal}</strong></div><div><span>Доп</span><strong>{selectedRows.filter((row) => row.is_extra).length}</strong></div></div>
+        </div>
+
+        <div className="rc-day-records">
+          <div className="rc-day-records-head"><strong>Рейсы выбранного дня</strong><span>{loading ? 'Обновление…' : `${dayRowsTotal} записей`}</span></div>
+          {loading ? <div className="rc-loading"><RefreshCw size={16}/> Загружаем отгрузку…</div> : selectedRows.length ? selectedRows.map((row) => {
+            const unit = units.find((item) => item.id === row.business_unit_id)
+            const active = row.id === selectedShipmentId
+            return <button type="button" key={row.id} className={`rc-shipment-record ${active ? 'active' : ''}`} onClick={() => { if (row.id !== selectedShipmentId && confirmDiscardDraft()) setSelectedShipmentId(row.id) }}>
+              <span className="rc-record-status"><i className={dispatcherDone(row) ? 'complete' : 'incomplete'}/></span>
+              <span className="rc-record-main"><strong>{unit?.name || 'Бизнес-единица'} {row.is_extra && <em>Доп</em>}</strong><small>{row.trip_number ? `Рейс ${row.trip_number}` : 'Номер рейса не указан'}{row.plan_time ? ` · ${row.plan_time}` : ''}</small></span>
+              <span className="rc-record-time">{normalizeTime(row.arrival_time) || '—'}</span>
+              <span className="rc-record-total">{fullTotal(row)}</span>
+            </button>
+          }) : <div className="rc-empty-state"><CalendarDays size={22}/><strong>На эту дату рейсов пока нет</strong><span>{canCreate ? 'Сформируйте план по графику или добавьте дополнительный рейс.' : 'После формирования плана здесь появятся рейсы.'}</span></div>}
+        </div>
+
+        {draft && <section className="surface-card rc-shipment-editor">
+          <div className="rc-editor-head"><div><span className="rc-eyebrow">КАРТОЧКА РЕЙСА</span><h3>{units.find((unit) => unit.id === draft.business_unit_id)?.name || 'Рейс'} {draft.is_extra && <em className="rc-extra-pill">Доп</em>}</h3><p>{draft.trip_number ? `№ ${draft.trip_number}` : 'Номер рейса не указан'} · {dateShort(draft.shipment_date)}</p></div><span className="rc-total-badge">Итого: {fullTotal(draft)}</span></div>
+          <div className="rc-editor-section"><div className="rc-editor-section-title"><span>01</span><strong>Данные диспетчера</strong><small>{dispatcherFields ? 'Редактирование доступно' : 'Только просмотр'}</small></div>
+            <div className="rc-editor-grid">
+              <label className="rc-field rc-field-wide">Бизнес-единица (A)<select value={draft.business_unit_id} disabled={!dispatcherFields} onChange={(e) => updateDraft('business_unit_id', e.target.value)}>{units.map((unit) => <option key={unit.id} value={unit.id}>{unit.code} · {unit.name}</option>)}</select></label>
+              <label className="rc-field">Плановое время / условие (B)<input value={draft.plan_time || ''} disabled={!dispatcherFields} onChange={(e) => updateDraft('plan_time', e.target.value)} placeholder="к 19:00" maxLength={80}/></label>
+              <label className="rc-field">Номер рейса (C)<input value={draft.trip_number || ''} disabled={!dispatcherFields} onChange={(e) => updateDraft('trip_number', e.target.value)} placeholder="00-00000000" maxLength={80}/></label>
+              <label className="rc-field">Время приезда (D)<input type="time" value={normalizeTime(draft.arrival_time)} disabled={!dispatcherFields} onChange={(e) => updateDraft('arrival_time', e.target.value || null)}/></label>
+              <label className="rc-field">Ворота (E)<select value={draft.gate || ''} disabled={!dispatcherFields} onChange={(e) => updateDraft('gate', e.target.value)}><option value="">Выберите ворота</option>{gates.filter((gate) => gate.is_active || gate.gate_name === draft.gate).map((gate) => <option key={gate.id} value={gate.gate_name}>{gate.gate_name}{!gate.is_active ? ' · Неактивны' : ''}</option>)}</select></label>
+              <label className="rc-field">Номер автомобиля (K)<input list="rc-vehicle-list" value={draft.vehicle_number || ''} disabled={!dispatcherFields} onChange={(e) => { const value = e.target.value; const vehicle = vehicles.find((item) => item.vehicle_number.toLocaleLowerCase('ru-RU') === value.trim().toLocaleLowerCase('ru-RU')); setDraft((current) => current ? { ...current, vehicle_number: value, phone: vehicle ? (vehicle.phone || '') : value.trim() === '' || value !== current.vehicle_number ? '' : current.phone } : current) }} placeholder="Например, Н041МО-33"/><datalist id="rc-vehicle-list">{vehicles.filter((vehicle) => vehicle.is_active).map((vehicle) => <option key={vehicle.id} value={vehicle.vehicle_number}>{vehicle.phone || ''}</option>)}</datalist></label>
+              <label className="rc-field">Номер телефона (L)<input value={draft.phone || ''} disabled={!dispatcherFields} onChange={(e) => updateDraft('phone', e.target.value)} placeholder="Телефон водителя" maxLength={40}/></label>
+            </div>
+          </div>
+          <div className="rc-editor-section"><div className="rc-editor-section-title"><span>02</span><strong>Работа старшего смены</strong><small>{shiftFields ? 'Редактирование доступно' : 'Только просмотр'}</small></div>
+            <div className="rc-editor-grid">
+              <label className="rc-field">Начало загрузки (F)<input type="time" value={normalizeTime(draft.loading_start)} disabled={!shiftFields} onChange={(e) => updateDraft('loading_start', e.target.value || null)}/></label>
+              <label className="rc-field">Окончание загрузки (G)<input type="time" value={normalizeTime(draft.loading_end)} disabled={!shiftFields} onChange={(e) => updateDraft('loading_end', e.target.value || null)}/></label>
+              <label className="rc-field">Убытие (H)<input type="time" value={normalizeTime(draft.departure_time)} disabled={!shiftFields} onChange={(e) => updateDraft('departure_time', e.target.value || null)}/></label>
+              <label className="rc-field">Грузчик (J)<select value={draft.loader_id || ''} disabled={!shiftFields} onChange={(e) => updateDraft('loader_id', e.target.value || null)}><option value="">Не выбран</option>{loaders.filter((loader) => loader.is_active || loader.id === draft.loader_id).map((loader) => <option key={loader.id} value={loader.id}>{loader.full_name}{!loader.is_active ? ' · Неактивен' : ''}</option>)}</select></label>
+              <label className="rc-field">КДКЗ (M)<input type="number" min="0" step="1" value={num(draft.kdkz)} disabled={!shiftFields} onChange={(e) => updateDraft('kdkz', e.target.value === '' ? null : Math.max(0, Math.floor(Number(e.target.value))))}/></label>
+              <label className="rc-field">ИМ сток (N)<input type="number" min="0" step="1" value={num(draft.im_stock)} disabled={!shiftFields} onChange={(e) => updateDraft('im_stock', e.target.value === '' ? null : Math.max(0, Math.floor(Number(e.target.value))))}/></label>
+              <div className="rc-field rc-calculated-field"><span>Итого (O)</span><strong>{moneylessTotal(draft)}</strong><small>КДКЗ + ИМ сток</small></div>
+              <label className="rc-field">КДК (P)<input type="number" min="0" step="1" value={num(draft.kdk)} disabled={!shiftFields} onChange={(e) => updateDraft('kdk', e.target.value === '' ? null : Math.max(0, Math.floor(Number(e.target.value))))}/></label>
+              <label className="rc-field">Автополнение / перемещение (Q)<input type="number" min="0" step="1" value={num(draft.auto_fill_move)} disabled={!shiftFields} onChange={(e) => updateDraft('auto_fill_move', e.target.value === '' ? null : Math.max(0, Math.floor(Number(e.target.value))))}/></label>
+              <div className="rc-field rc-calculated-field rc-calculated-primary"><span>Итого (R)</span><strong>{fullTotal(draft)}</strong><small>O + КДК + автополнение / перемещение</small></div>
+            </div>
+          </div>
+          {observer && <div className="rc-readonly-note"><ShieldCheck size={15}/> Режим наблюдателя: изменения недоступны.</div>}
+          {(dispatcherFields || shiftFields) && <div className="rc-editor-actions"><span>{draftIsDirty ? 'Есть несохранённые изменения.' : 'Все изменения сохранены.'}</span><button className="button button-primary" onClick={() => void saveShipment()} disabled={saving || !draftIsDirty}><Save size={14}/>{saving ? 'Сохраняем…' : 'Сохранить рейс'}</button></div>}
+        </section>}
+      </section>
+    </div>
+  </div>
+}
