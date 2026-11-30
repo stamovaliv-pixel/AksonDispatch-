@@ -10,7 +10,7 @@ import {
 import { supabase, supabaseConfigured } from './lib/supabase'
 import type { BusinessUnit, CargoLine, DispatcherPosition, PortalRole, Profile, RequestStatus, Role, TransportRequest } from './types'
 
-type View = 'portal-home' | 'overview' | 'calendar' | 'requests' | 'stats-journal' | 'reports' | 'users' | 'directory' | 'settings' | 'history' | 'instructions'
+type View = 'portal-home' | 'overview' | 'calendar' | 'requests' | 'stats-journal' | 'carriers' | 'reports' | 'users' | 'directory' | 'settings' | 'history' | 'instructions'
 type RequestListFilter = 'all' | 'active' | RequestStatus
 type RequestDraft = {
   transport_date: string; slot_number: number; slot_type: 'main' | 'reserve'; from_unit_id: string | null; from_other_address: string | null;
@@ -38,6 +38,8 @@ type DailyStatistics = {
   created_at?: string
   updated_at?: string
 }
+type TransportCarrier = { id: string; name: string; created_at?: string; updated_at?: string }
+type CarrierPenaltyEvent = { id: string; event_date: string; trip_number: string; route: string; carrier_id: string | null; carrier: string | null; amount: number; amount_20_percent: number }
 type StatisticsIssueType = 'not_redeemed' | 'disruption' | 'dropped' | 'delay'
 type StatisticsIssue = {
   id: string
@@ -47,6 +49,7 @@ type StatisticsIssue = {
   route: string
   responsible_party: string
   carrier: string | null
+  carrier_id: string | null
   amount: number
   amount_20_percent: number
   flag_20_percent: boolean
@@ -77,7 +80,7 @@ const roleNames: Record<PortalRole, string> = {
 // Distribution Center workspace; `warehouse-logistics` is presented as Business Unit.
 type PortalModuleKey = 'requests' | 'client-delivery' | 'warehouse-logistics' | 'rc-shipment'
 const portalModules: { key: PortalModuleKey; label: string; icon: typeof FileSpreadsheet; status?: string; detail?: string }[] = [
-  { key: 'requests', label: 'Транспортная логистика', icon: FileSpreadsheet, detail: 'Заявки и журнал диспетчера' },
+  { key: 'requests', label: 'Транспортная логистика', icon: FileSpreadsheet, detail: 'Заявки, статистика и перевозчики' },
   { key: 'rc-shipment', label: 'Распределительный центр', icon: Warehouse, status: 'Следующий этап', detail: 'В том числе раздел «Отгрузка РЦ»' },
   { key: 'warehouse-logistics', label: 'Бизнес единица', icon: Building2, status: 'Следующий этап' },
   { key: 'client-delivery', label: 'Клиентская доставка', icon: Truck, status: 'Следующий этап' }
@@ -195,6 +198,15 @@ function App() {
   const [statisticsIssuesLoading, setStatisticsIssuesLoading] = useState(false)
   const [statisticsSavingDate, setStatisticsSavingDate] = useState<string | null>(null)
   const [statisticsIssueSaving, setStatisticsIssueSaving] = useState(false)
+  const [carriers, setCarriers] = useState<TransportCarrier[]>([])
+  const [carriersLoading, setCarriersLoading] = useState(false)
+  const [carrierDraft, setCarrierDraft] = useState({ id: '', name: '' })
+  const [carrierSaving, setCarrierSaving] = useState(false)
+  const [carrierPenaltyFrom, setCarrierPenaltyFrom] = useState(iso(new Date(today.getFullYear(), today.getMonth(), 1)))
+  const [carrierPenaltyTo, setCarrierPenaltyTo] = useState(iso(today))
+  const [carrierPenaltyRows, setCarrierPenaltyRows] = useState<CarrierPenaltyEvent[]>([])
+  const [carrierPenaltyLoading, setCarrierPenaltyLoading] = useState(false)
+  const [carrierPenaltyGenerated, setCarrierPenaltyGenerated] = useState(false)
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -359,6 +371,11 @@ function App() {
     void loadStatisticsIssues()
   }, [profile?.id, view, statisticsSelectedDate])
 
+  useEffect(() => {
+    if (!profile || !['stats-journal', 'carriers'].includes(view) || !canAccessStatisticsJournal(profile)) return
+    void loadCarriers()
+  }, [profile?.id, view])
+
   async function loadDailyStatistics() {
     if (!supabase || !profile || !canAccessStatisticsJournal(profile)) return
     const start = iso(new Date(statisticsMonth.getFullYear(), statisticsMonth.getMonth(), 1))
@@ -380,6 +397,54 @@ function App() {
     if (issuesError) setError(`Разбор проблемных рейсов: ${issuesError.message}. Проверьте миграцию 0013_transport_statistics_journal.sql.`)
     else setStatisticsIssues((data || []) as StatisticsIssue[])
     setStatisticsIssuesLoading(false)
+  }
+
+  async function loadCarriers() {
+    if (!supabase || !profile || !canAccessStatisticsJournal(profile)) return
+    setCarriersLoading(true)
+    const { data, error: carriersError } = await supabase.from('transport_carriers').select('id,name,created_at,updated_at').order('name', { ascending: true })
+    if (carriersError) setError(`Не удалось загрузить справочник перевозчиков: ${carriersError.message}. Примените миграцию 0014_transport_carriers.sql.`)
+    else setCarriers((data || []) as TransportCarrier[])
+    setCarriersLoading(false)
+  }
+
+  async function saveCarrier() {
+    if (!supabase || !profile || !canAccessStatisticsJournal(profile)) return
+    const name = carrierDraft.name.trim().replace(/\s+/g, ' ')
+    if (!name) { setError('Укажите наименование организации или ИП.'); return }
+    if (name.length > 180) { setError('Наименование не должно превышать 180 символов.'); return }
+    setCarrierSaving(true)
+    const duplicate = carriers.find((carrier) => carrier.id !== carrierDraft.id && carrier.name.trim().toLocaleLowerCase('ru-RU') === name.toLocaleLowerCase('ru-RU'))
+    if (duplicate) { setError('Такой перевозчик уже есть в справочнике.'); setCarrierSaving(false); return }
+    const payload = { name, updated_by: profile.id }
+    const result = carrierDraft.id
+      ? await supabase.from('transport_carriers').update(payload).eq('id', carrierDraft.id)
+      : await supabase.from('transport_carriers').insert({ ...payload, created_by: profile.id })
+    if (result.error) { setError(`Не удалось сохранить перевозчика: ${result.error.message}`); setCarrierSaving(false); return }
+    setCarrierDraft({ id: '', name: '' })
+    await loadCarriers()
+    setCarrierSaving(false)
+    setNotice(carrierDraft.id ? 'Наименование перевозчика обновлено.' : 'Перевозчик добавлен в справочник.')
+  }
+
+  async function loadCarrierPenaltyReport() {
+    if (!supabase || !profile || !canAccessStatisticsJournal(profile)) return
+    if (!carrierPenaltyFrom || !carrierPenaltyTo || carrierPenaltyFrom > carrierPenaltyTo) {
+      setError('Укажите корректный период отчёта: дата начала не должна быть позже даты окончания.')
+      return
+    }
+    setCarrierPenaltyLoading(true)
+    const { data, error: reportError } = await supabase.from('transport_issue_events')
+      .select('id,event_date,trip_number,route,carrier_id,carrier,amount,amount_20_percent')
+      .eq('responsible_party', 'Перевозчик')
+      .eq('flag_20_percent', true)
+      .not('carrier_id', 'is', null)
+      .gte('event_date', carrierPenaltyFrom)
+      .lte('event_date', carrierPenaltyTo)
+      .order('event_date', { ascending: true })
+    if (reportError) setError(`Не удалось сформировать отчёт по штрафам: ${reportError.message}. Проверьте миграцию 0014_transport_carriers.sql.`)
+    else { setCarrierPenaltyRows((data || []) as CarrierPenaltyEvent[]); setCarrierPenaltyGenerated(true) }
+    setCarrierPenaltyLoading(false)
   }
 
   async function saveDailyStatistics(row: DailyStatistics): Promise<boolean> {
@@ -420,6 +485,7 @@ function App() {
       route: draft.route.trim(),
       responsible_party: draft.responsible_party.trim(),
       carrier: draft.carrier.trim() || null,
+      carrier_id: carriers.find((item) => item.name.toLocaleLowerCase('ru-RU') === draft.carrier.trim().toLocaleLowerCase('ru-RU'))?.id || null,
       amount,
       flag_20_percent: draft.flag_20_percent,
       comment: draft.comment.trim() || null,
@@ -1060,7 +1126,7 @@ function App() {
   const isSuperAdmin = !!profile && portalRoleOf(profile) === 'super_admin'
   const isPortalOnly = !!profile && isPortalOnlyRole(portalRoleOf(profile))
   const visiblePortalModules = profile ? portalModules.filter((module) => roleModuleAccess[portalRoleOf(profile)].includes(module.key)) : []
-  const pageTitles: Record<View, string> = { 'portal-home': 'Мои модули', overview: 'Обзор', calendar: 'Календарь', requests: 'Заявки на транспорт', 'stats-journal': 'Статистика рейсов', reports: 'Отчёты', users: 'Пользователи', directory: 'Справочник БЕ и РЦ', settings: 'Настройки', history: 'История изменений', instructions: 'Инструкция' }
+  const pageTitles: Record<View, string> = { 'portal-home': 'Мои модули', overview: 'Обзор', calendar: 'Календарь', requests: 'Заявки на транспорт', 'stats-journal': 'Статистика рейсов', carriers: 'Перевозчики', reports: 'Отчёты', users: 'Пользователи', directory: 'Справочник БЕ и РЦ', settings: 'Настройки', history: 'История изменений', instructions: 'Инструкция' }
 
   if (!supabaseConfigured) return <SetupScreen />
   if (!session || !profile) return <LoginScreen login={login} password={password} setLogin={setLogin} setPassword={setPassword} signIn={signIn} busy={loginBusy} error={error} />
@@ -1072,6 +1138,7 @@ function App() {
     { key: 'calendar', label: 'Календарь', icon: CalendarDays },
     { key: 'requests', label: 'Заявки', icon: FileSpreadsheet },
     { key: 'stats-journal', label: 'Статистика рейсов', icon: Activity, journal: true },
+    { key: 'carriers', label: 'Перевозчики', icon: Truck, journal: true },
     { key: 'reports', label: 'Отчёты', icon: PieChart, staff: true },
     { key: 'users', label: 'Пользователи', icon: Users, admin: true },
     { key: 'directory', label: 'Справочник', icon: Building2, admin: true },
@@ -1128,7 +1195,11 @@ function App() {
           onChangeRow={(date, field, value) => { setStatisticsRows((current) => { const existing = current.find((row) => row.stat_date === date); const base: DailyStatistics = existing || { stat_date: date, total_flights: null, not_redeemed: null, disruptions: null, dropped: null, dropped_closed: null, delays: null }; const next = { ...base, [field]: value }; return existing ? current.map((row) => row.stat_date === date ? next : row) : [...current, next].sort((a, b) => a.stat_date.localeCompare(b.stat_date)) }); setStatisticsDirtyDates((current) => current.includes(date) ? current : [...current, date]) }}
           onSaveRow={saveDailyStatistics} selectedDate={statisticsSelectedDate} onSelectDate={setStatisticsSelectedDate}
           issues={statisticsIssues} issuesLoading={statisticsIssuesLoading} onSaveIssue={saveStatisticsIssue} onDeleteIssue={deleteStatisticsIssue}
-          issueSaving={statisticsIssueSaving} />}
+          issueSaving={statisticsIssueSaving} carriers={carriers} />}
+        {!isPortalOnly && view === 'carriers' && canAccessStatisticsJournal(profile) && <CarriersView
+          carriers={carriers} loading={carriersLoading} draft={carrierDraft} setDraft={setCarrierDraft} onSave={saveCarrier} saving={carrierSaving}
+          penaltyFrom={carrierPenaltyFrom} setPenaltyFrom={(value) => { setCarrierPenaltyFrom(value); setCarrierPenaltyGenerated(false) }} penaltyTo={carrierPenaltyTo} setPenaltyTo={(value) => { setCarrierPenaltyTo(value); setCarrierPenaltyGenerated(false) }}
+          penaltyRows={carrierPenaltyRows} penaltyLoading={carrierPenaltyLoading} penaltyGenerated={carrierPenaltyGenerated} onGenerate={loadCarrierPenaltyReport} />}
         {!isPortalOnly && view === 'users' && isAdmin && <UsersView people={people} units={units} currentUserId={profile.id} formOpen={showUserForm} setFormOpen={setShowUserForm} draft={userDraft} setDraft={setUserDraft} onSubmit={createUser} onToggle={toggleUser} onEdit={openUserEditor} saving={saving} canAssignSuperAdmin={isSuperAdmin} />}
         {!isPortalOnly && view === 'directory' && isAdmin && <DirectoryView units={units} formOpen={unitFormOpen} setFormOpen={setUnitFormOpen} draft={unitDraft} setDraft={setUnitDraft} onSubmit={saveUnit} onToggle={toggleUnit} onEdit={openUnitEditor} saving={saving} />}
         {!isPortalOnly && view === 'settings' && isAdmin && <SettingsView bookingAdvanceDays={bookingAdvanceDays} setBookingAdvanceDays={setBookingAdvanceDays} reserveSlotLimit={reserveSlotLimit} setReserveSlotLimit={setReserveSlotLimit} roleLimits={roleLimits} setRoleLimits={setRoleLimits} onSubmit={saveSettings} saving={saving} templateName={registryTemplateName} templateUploading={templateUploading} onTemplateUpload={uploadRegistryTemplate} onDownloadTemplate={downloadRegistryTemplate} />}
@@ -1271,11 +1342,11 @@ function PortalLandingView({ role, modules }: { role: PortalRole; modules: typeo
   </div>
 }
 
-function StatisticsJournalView({ month, setMonth, rows, dirtyDates, loading, savingDate, onChangeRow, onSaveRow, selectedDate, onSelectDate, issues, issuesLoading, onSaveIssue, onDeleteIssue, issueSaving }: {
+function StatisticsJournalView({ month, setMonth, rows, dirtyDates, loading, savingDate, onChangeRow, onSaveRow, selectedDate, onSelectDate, issues, issuesLoading, onSaveIssue, onDeleteIssue, issueSaving, carriers }: {
   month: Date; setMonth: (month: Date) => void; rows: DailyStatistics[]; dirtyDates: string[]; loading: boolean; savingDate: string | null
   onChangeRow: (date: string, field: keyof Pick<DailyStatistics, 'total_flights' | 'not_redeemed' | 'disruptions' | 'dropped' | 'dropped_closed' | 'delays'>, value: number | null) => void
   onSaveRow: (row: DailyStatistics) => Promise<boolean>; selectedDate: string; onSelectDate: (date: string) => void
-  issues: StatisticsIssue[]; issuesLoading: boolean; onSaveIssue: (draft: StatisticsIssueDraft, editingId: string | null) => Promise<boolean>; onDeleteIssue: (id: string) => void; issueSaving: boolean
+  issues: StatisticsIssue[]; issuesLoading: boolean; onSaveIssue: (draft: StatisticsIssueDraft, editingId: string | null) => Promise<boolean>; onDeleteIssue: (id: string) => void; issueSaving: boolean; carriers: TransportCarrier[]
 }) {
   const [draft, setDraft] = useState<StatisticsIssueDraft>(emptyStatisticsIssueDraft())
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -1408,9 +1479,9 @@ function StatisticsJournalView({ month, setMonth, rows, dirtyDates, loading, sav
             <div className="statistics-form-title">{editingId ? 'Редактирование события' : 'Добавить событие'}</div>
             <label>Тип события<select value={draft.event_type} onChange={(e) => setDraft({ ...draft, event_type: e.target.value as StatisticsIssueType })}><option value="disruption">Срыв</option><option value="dropped">Скинуто</option><option value="not_redeemed">Не выкуплено</option><option value="delay">Опоздание</option></select></label>
             <div className="statistics-form-two"><label>Номер рейса<input value={draft.trip_number} onChange={(e) => setDraft({ ...draft, trip_number: e.target.value })} placeholder="Например, 00-00001234" required/></label><label>Маршрут<input value={draft.route} onChange={(e) => setDraft({ ...draft, route: e.target.value })} placeholder="Подольск — Иваново" required/></label></div>
-            <div className="statistics-form-two"><label>Ответственная сторона<select value={draft.responsible_party} onChange={(e) => setDraft({ ...draft, responsible_party: e.target.value })}><option>Перевозчик</option><option>РЦ</option><option>БЕ</option><option>Заказчик</option><option>Другое</option><option>Не установлена</option></select></label><label>Перевозчик / контрагент<input value={draft.carrier} onChange={(e) => setDraft({ ...draft, carrier: e.target.value })} placeholder="ИП / организация"/></label></div>
+            <div className="statistics-form-two"><label>Ответственная сторона<select value={draft.responsible_party} onChange={(e) => setDraft({ ...draft, responsible_party: e.target.value })}><option>Перевозчик</option><option>РЦ</option><option>БЕ</option><option>Заказчик</option><option>Другое</option><option>Не установлена</option></select></label><label>Перевозчик / контрагент<select value={draft.carrier} onChange={(e) => setDraft({ ...draft, carrier: e.target.value })}><option value="">Не выбран</option>{carriers.map((carrier) => <option key={carrier.id} value={carrier.name}>{carrier.name}</option>)}</select></label></div>
             <div className="statistics-form-two"><label>Сумма рейса, ₽<input type="number" min="0" step="0.01" value={draft.amount} onChange={(e) => setDraft({ ...draft, amount: e.target.value })} placeholder="0,00"/></label><label>20% от суммы, ₽<input value={penalty.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} readOnly/></label></div>
-            <label className="statistics-checkbox"><input type="checkbox" checked={draft.flag_20_percent} onChange={(e) => setDraft({ ...draft, flag_20_percent: e.target.checked })}/> Отметка по сумме 20%</label>
+            <label className="statistics-checkbox"><input type="checkbox" checked={draft.flag_20_percent} onChange={(e) => setDraft({ ...draft, flag_20_percent: e.target.checked })}/> Штраф 20% зафиксирован</label>
             <label>Причина и комментарий<textarea rows={2} value={draft.comment} onChange={(e) => setDraft({ ...draft, comment: e.target.value })} placeholder="Опишите обстоятельства события"/></label>
             <div className="statistics-form-actions"><button type="submit" className="button button-primary" disabled={issueSaving}>{issueSaving ? 'Сохраняем…' : editingId ? 'Сохранить изменения' : 'Добавить в разбор'}</button>{editingId && <button type="button" className="button button-secondary" onClick={() => { setEditingId(null); setDraft(emptyStatisticsIssueDraft()) }}>Отмена</button>}</div>
           </form>
@@ -1425,6 +1496,62 @@ function StatisticsJournalView({ month, setMonth, rows, dirtyDates, loading, sav
       </div>
     </div>
     <div className="statistics-grid-footnote">Дневной «% скинуто» считается от всех скинутых рейсов; месячный — за вычетом закрытых скинутых. Опоздания учитываются отдельно и не входят в формулу проблемных рейсов.</div>
+  </div>
+}
+
+
+type CarrierDraftState = { id: string; name: string }
+function CarriersView({ carriers, loading, draft, setDraft, onSave, saving, penaltyFrom, setPenaltyFrom, penaltyTo, setPenaltyTo, penaltyRows, penaltyLoading, penaltyGenerated, onGenerate }: {
+  carriers: TransportCarrier[]; loading: boolean; draft: CarrierDraftState; setDraft: (value: CarrierDraftState) => void; onSave: () => void; saving: boolean
+  penaltyFrom: string; setPenaltyFrom: (value: string) => void; penaltyTo: string; setPenaltyTo: (value: string) => void
+  penaltyRows: CarrierPenaltyEvent[]; penaltyLoading: boolean; penaltyGenerated: boolean; onGenerate: () => void
+}) {
+  const [search, setSearch] = useState('')
+  const filteredCarriers = carriers.filter((carrier) => matchesAllTerms(carrier.name, search))
+  const carrierName = (id: string | null, fallback: string | null) => carriers.find((item) => item.id === id)?.name || fallback || 'Перевозчик не указан'
+  const grouped = useMemo(() => {
+    const map = new Map<string, { carrierId: string; name: string; count: number; tripAmount: number; fineAmount: number }>()
+    penaltyRows.forEach((row) => {
+      const id = row.carrier_id || `legacy:${row.carrier || 'unknown'}`
+      const current = map.get(id) || { carrierId: id, name: carrierName(row.carrier_id, row.carrier), count: 0, tripAmount: 0, fineAmount: 0 }
+      current.count += 1
+      current.tripAmount += Number(row.amount) || 0
+      current.fineAmount += Number(row.amount_20_percent) || 0
+      map.set(id, current)
+    })
+    return [...map.values()].sort((a, b) => b.fineAmount - a.fineAmount || a.name.localeCompare(b.name, 'ru'))
+  }, [penaltyRows, carriers])
+  const totalFine = grouped.reduce((sum, item) => sum + item.fineAmount, 0)
+  const totalTrip = grouped.reduce((sum, item) => sum + item.tripAmount, 0)
+  const money = (value: number) => value.toLocaleString('ru-RU', { style: 'currency', currency: 'RUB', minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  const exportCsv = () => {
+    const rows = [['Перевозчик', 'Количество штрафов', 'Сумма рейсов, ₽', 'Штрафы 20%, ₽'], ...grouped.map((row) => [row.name, String(row.count), row.tripAmount.toFixed(2), row.fineAmount.toFixed(2)])]
+    const csv = '\ufeff' + rows.map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(';')).join('\r\n')
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }))
+    const anchor = document.createElement('a'); anchor.href = url; anchor.download = `puls-carrier-fines-${penaltyFrom}-${penaltyTo}.csv`; anchor.click(); URL.revokeObjectURL(url)
+  }
+  return <div className="carriers-page">
+    <section className="surface-card carriers-directory-card">
+      <div className="carriers-section-head"><div><span className="statistics-eyebrow">ТРАНСПОРТНАЯ ЛОГИСТИКА</span><h2>Справочник перевозчиков</h2><p>Наименования организаций и ИП для выбора при разборе проблемных рейсов.</p></div><span className="carriers-count">{carriers.length} записей</span></div>
+      <form className="carrier-edit-form" onSubmit={(event) => { event.preventDefault(); onSave() }}>
+        <label className="carrier-name-field"><span>{draft.id ? 'Редактирование наименования' : 'Наименование организации или ИП'}</span><input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} maxLength={180} placeholder="Например, ООО «Транспорт» или ИП Иванов И.И." required /></label>
+        <div className="carrier-form-actions"><button type="submit" className="button button-primary" disabled={saving || !draft.name.trim()}>{saving ? 'Сохранение…' : draft.id ? <><Save size={15}/> Сохранить</> : <><Plus size={15}/> Добавить перевозчика</>}</button>{draft.id && <button type="button" className="button button-secondary" onClick={() => setDraft({ id: '', name: '' })}>Отмена</button>}</div>
+      </form>
+      <div className="carriers-list-toolbar"><strong>Список перевозчиков</strong><label className="carrier-search"><Search size={15}/><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Найти организацию или ИП"/></label></div>
+      {loading ? <div className="carrier-empty">Загружаем справочник…</div> : filteredCarriers.length ? <div className="carriers-table-wrap"><table className="carriers-table"><thead><tr><th>Наименование</th><th>Добавлен</th><th></th></tr></thead><tbody>{filteredCarriers.map((carrier) => <tr key={carrier.id}><td><strong>{carrier.name}</strong></td><td>{carrier.created_at ? dateLabel(carrier.created_at.slice(0, 10), { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'}</td><td><button type="button" className="icon-button" title={`Редактировать ${carrier.name}`} onClick={() => setDraft({ id: carrier.id, name: carrier.name })}><Pencil size={15}/></button></td></tr>)}</tbody></table></div> : <div className="carrier-empty">{search ? 'По вашему запросу ничего не найдено.' : 'Справочник пока пуст. Добавьте первого перевозчика.'}</div>}
+    </section>
+
+    <section className="surface-card carrier-fines-card">
+      <div className="carriers-section-head"><div><span className="statistics-eyebrow">ОТЧЁТНОСТЬ</span><h2>Штрафы перевозчиков</h2><p>Учитываются записи из разбора проблемных рейсов, где ответственная сторона — перевозчик и зафиксирован штраф 20%.</p></div><FileSpreadsheet className="carriers-report-icon" size={25}/></div>
+      <div className="carrier-period-controls"><label>Период с<input type="date" value={penaltyFrom} max={penaltyTo || undefined} onChange={(event) => setPenaltyFrom(event.target.value)}/></label><label>Период по<input type="date" value={penaltyTo} min={penaltyFrom || undefined} onChange={(event) => setPenaltyTo(event.target.value)}/></label><button className="button button-primary" type="button" disabled={penaltyLoading || !penaltyFrom || !penaltyTo} onClick={onGenerate}>{penaltyLoading ? <><span className="spinner"/> Формируем…</> : <><Filter size={15}/> Сформировать отчёт</>}</button></div>
+      {!penaltyGenerated ? <div className="carrier-empty carrier-report-empty">Выберите отчётный период и сформируйте отчёт.</div> : penaltyRows.length === 0 ? <div className="carrier-empty carrier-report-empty">За выбранный период зафиксированных штрафов перевозчиков нет.</div> : <>
+        <div className="carrier-fine-kpis"><div><span>Штрафов за период</span><strong>{penaltyRows.length}</strong></div><div><span>Перевозчиков</span><strong>{grouped.length}</strong></div><div><span>Сумма рейсов</span><strong>{money(totalTrip)}</strong></div><div className="carrier-fine-total"><span>Сумма штрафов</span><strong>{money(totalFine)}</strong></div></div>
+        <div className="carriers-report-toolbar"><strong>Сводка по перевозчикам</strong><button type="button" className="button button-secondary button-compact" onClick={exportCsv}><Download size={14}/> Выгрузить CSV</button></div>
+        <div className="carriers-table-wrap"><table className="carriers-table carrier-fines-table"><thead><tr><th>Перевозчик</th><th>Кол-во штрафов</th><th>Сумма рейсов</th><th>Штраф 20%</th></tr></thead><tbody>{grouped.map((item) => <tr key={item.carrierId}><td><strong>{item.name}</strong></td><td>{item.count}</td><td>{money(item.tripAmount)}</td><td className="carrier-fine-cell">{money(item.fineAmount)}</td></tr>)}</tbody><tfoot><tr><th>Итого</th><th>{penaltyRows.length}</th><th>{money(totalTrip)}</th><th>{money(totalFine)}</th></tr></tfoot></table></div>
+        <div className="carriers-report-toolbar carrier-details-title"><strong>Детализация штрафов</strong><span>{dateLabel(penaltyFrom)} — {dateLabel(penaltyTo)}</span></div>
+        <div className="carriers-table-wrap"><table className="carriers-table carrier-fines-details"><thead><tr><th>Дата</th><th>Перевозчик</th><th>№ рейса</th><th>Маршрут</th><th>Сумма рейса</th><th>Штраф 20%</th></tr></thead><tbody>{penaltyRows.map((row) => <tr key={row.id}><td>{dateLabel(row.event_date, { day: '2-digit', month: '2-digit', year: 'numeric' })}</td><td>{carrierName(row.carrier_id, row.carrier)}</td><td>{row.trip_number}</td><td>{row.route}</td><td>{money(Number(row.amount) || 0)}</td><td className="carrier-fine-cell">{money(Number(row.amount_20_percent) || 0)}</td></tr>)}</tbody></table></div>
+      </>}
+    </section>
   </div>
 }
 
@@ -1444,6 +1571,7 @@ function getSubtitle(view: View, profile: Profile) {
   if (view === 'reports') return 'Заявки, направления, типы груза и скорость закрытия за выбранный период.'
   if (view === 'requests') return 'Поиск, контроль статусов и работа с заявками за выбранный месяц.'
   if (view === 'stats-journal') return 'Ежедневная статистика рейсов, контроль отклонений и разбор проблемных ситуаций.'
+  if (view === 'carriers') return 'Справочник перевозчиков и отчёт по зафиксированным штрафам за выбранный период.'
   if (view === 'users') return 'Создание учётных записей, редактирование ролей и управление доступом.'
   if (view === 'directory') return 'Добавление и редактирование бизнес-единиц и распределительных центров.'
   if (view === 'settings') return 'Настройка лимитов заявок и минимального срока предварительной записи.'
