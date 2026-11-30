@@ -5,12 +5,12 @@ import {
   CircleHelp, FileSpreadsheet, Filter, LayoutDashboard, LogOut, Menu, Moon,
   Package, Plus, RefreshCw, Search, Settings2, ShieldCheck, Sun, Truck, Users,
   Warehouse, X, Pencil, Ban, Eye, Layers3, History as HistoryIcon, Save,
-  SlidersHorizontal, Clock3, Upload, Download, FileText, MapPin, CalendarClock, Copy, BookOpen, Bell
+  SlidersHorizontal, Clock3, Upload, Download, FileText, MapPin, CalendarClock, Copy, BookOpen, Bell, Trash2
 } from 'lucide-react'
 import { supabase, supabaseConfigured } from './lib/supabase'
 import type { BusinessUnit, CargoLine, DispatcherPosition, PortalRole, Profile, RequestStatus, Role, TransportRequest } from './types'
 
-type View = 'portal-home' | 'overview' | 'calendar' | 'requests' | 'reports' | 'users' | 'directory' | 'settings' | 'history' | 'instructions'
+type View = 'portal-home' | 'overview' | 'calendar' | 'requests' | 'stats-journal' | 'reports' | 'users' | 'directory' | 'settings' | 'history' | 'instructions'
 type RequestListFilter = 'all' | 'active' | RequestStatus
 type RequestDraft = {
   transport_date: string; slot_number: number; slot_type: 'main' | 'reserve'; from_unit_id: string | null; from_other_address: string | null;
@@ -26,6 +26,44 @@ type SlotOccupancy = { transport_date: string; slot_number: number; slot_type: '
 type CalendarSlot = { transport_date: string; slot_number: number; slot_type: 'main' | 'reserve'; status: RequestStatus; from_be_code: string }
 type ReportRow = { section: 'summary' | 'customer' | 'from' | 'to' | 'cargo' | 'closing_speed' | 'status'; label: string; request_count: number; average_close_days: number | null; closed_count: number; open_count: number }
 type UserNotification = { id: string; user_id: string; request_id: string | null; notification_type: string; title: string; body: string; created_at: string; read_at: string | null }
+type DailyStatistics = {
+  id?: string
+  stat_date: string
+  total_flights: number | null
+  not_redeemed: number | null
+  disruptions: number | null
+  dropped: number | null
+  dropped_closed: number | null
+  delays: number | null
+  created_at?: string
+  updated_at?: string
+}
+type StatisticsIssueType = 'not_redeemed' | 'disruption' | 'dropped' | 'delay'
+type StatisticsIssue = {
+  id: string
+  event_date: string
+  event_type: StatisticsIssueType
+  trip_number: string
+  route: string
+  responsible_party: string
+  carrier: string | null
+  amount: number
+  amount_20_percent: number
+  flag_20_percent: boolean
+  comment: string | null
+  created_at: string
+}
+type StatisticsIssueDraft = {
+  event_type: StatisticsIssueType
+  trip_number: string
+  route: string
+  responsible_party: string
+  carrier: string
+  amount: string
+  flag_20_percent: boolean
+  comment: string
+}
+const emptyStatisticsIssueDraft = (): StatisticsIssueDraft => ({ event_type: 'disruption', trip_number: '', route: '', responsible_party: 'Перевозчик', carrier: '', amount: '', flag_20_percent: false, comment: '' })
 const VAPID_PUBLIC_KEY = (import.meta.env.VITE_VAPID_PUBLIC_KEY || '') as string
 const base64UrlToBytes = (value: string) => { const padded = value + '='.repeat((4 - value.length % 4) % 4); const base64 = padded.replace(/-/g, '+').replace(/_/g, '/'); const raw = window.atob(base64); return Uint8Array.from(raw, (char) => char.charCodeAt(0)) }
 
@@ -67,6 +105,7 @@ const roleDescriptions: Record<PortalRole, string> = {
 const dispatcherPositions: DispatcherPosition[] = ['Диспетчер', 'Руководитель РЦ', 'Старший смены РЦ']
 const portalRoleOf = (profile: Pick<Profile, 'portal_role' | 'role'>): PortalRole => profile.portal_role || profile.role
 const isPortalOnlyRole = (role: PortalRole) => role === 'technician' || role === 'be'
+const canAccessStatisticsJournal = (profile: Pick<Profile, 'portal_role' | 'role'>) => ['super_admin', 'admin', 'dispatcher'].includes(portalRoleOf(profile))
 const supportsExistingRequests = (profile: Pick<Profile, 'portal_role' | 'role'>) => !isPortalOnlyRole(portalRoleOf(profile))
 const statusNames: Record<RequestStatus, string> = { created: 'Создана', search: 'Поиск транспорта', confirmed: 'Подтверждена', completed: 'Выполнена', cancelled: 'Отменена' }
 const statusClasses: Record<RequestStatus, string> = { created: 'status-created', search: 'status-search', confirmed: 'status-confirmed', completed: 'status-completed', cancelled: 'status-cancelled' }
@@ -147,6 +186,15 @@ function App() {
   const [reportRows, setReportRows] = useState<ReportRow[]>([])
   const [packagingReportRows, setPackagingReportRows] = useState<{ label: string; quantity: number }[]>([])
   const [reportsLoading, setReportsLoading] = useState(false)
+  const [statisticsMonth, setStatisticsMonth] = useState(new Date(today.getFullYear(), today.getMonth(), 1))
+  const [statisticsRows, setStatisticsRows] = useState<DailyStatistics[]>([])
+  const [statisticsDirtyDates, setStatisticsDirtyDates] = useState<string[]>([])
+  const [statisticsSelectedDate, setStatisticsSelectedDate] = useState(iso(today))
+  const [statisticsIssues, setStatisticsIssues] = useState<StatisticsIssue[]>([])
+  const [statisticsLoading, setStatisticsLoading] = useState(false)
+  const [statisticsIssuesLoading, setStatisticsIssuesLoading] = useState(false)
+  const [statisticsSavingDate, setStatisticsSavingDate] = useState<string | null>(null)
+  const [statisticsIssueSaving, setStatisticsIssueSaving] = useState(false)
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -206,8 +254,8 @@ function App() {
         const allowedViews: Record<Role, View[]> = {
           customer: ['calendar', 'requests', 'instructions'],
           utz: ['calendar', 'requests', 'instructions'],
-          dispatcher: ['overview', 'calendar', 'requests', 'reports', 'history', 'instructions'],
-          admin: ['overview', 'calendar', 'requests', 'reports', 'users', 'directory', 'settings', 'history', 'instructions']
+          dispatcher: ['overview', 'calendar', 'requests', 'stats-journal', 'reports', 'history', 'instructions'],
+          admin: ['overview', 'calendar', 'requests', 'stats-journal', 'reports', 'users', 'directory', 'settings', 'history', 'instructions']
         }
         const defaultView: View = isPortalOnlyRole(portalRole)
           ? 'portal-home'
@@ -302,6 +350,98 @@ function App() {
       void loadReports()
     }
   }, [profile, view])
+  useEffect(() => {
+    if (!profile || view !== 'stats-journal' || !canAccessStatisticsJournal(profile)) return
+    void loadDailyStatistics()
+  }, [profile?.id, view, statisticsMonth.getTime()])
+  useEffect(() => {
+    if (!profile || view !== 'stats-journal' || !canAccessStatisticsJournal(profile)) return
+    void loadStatisticsIssues()
+  }, [profile?.id, view, statisticsSelectedDate])
+
+  async function loadDailyStatistics() {
+    if (!supabase || !profile || !canAccessStatisticsJournal(profile)) return
+    const start = iso(new Date(statisticsMonth.getFullYear(), statisticsMonth.getMonth(), 1))
+    const end = iso(new Date(statisticsMonth.getFullYear(), statisticsMonth.getMonth() + 1, 0))
+    setStatisticsLoading(true)
+    const { data, error: statsError } = await supabase.from('transport_daily_statistics').select('*').gte('stat_date', start).lte('stat_date', end).order('stat_date', { ascending: true })
+    if (statsError) setError(`Журнал статистики: ${statsError.message}. Примените миграцию 0013_transport_statistics_journal.sql.`)
+    else {
+      setStatisticsRows((data || []) as DailyStatistics[])
+      setStatisticsDirtyDates([])
+    }
+    setStatisticsLoading(false)
+  }
+
+  async function loadStatisticsIssues() {
+    if (!supabase || !profile || !canAccessStatisticsJournal(profile)) return
+    setStatisticsIssuesLoading(true)
+    const { data, error: issuesError } = await supabase.from('transport_issue_events').select('*').eq('event_date', statisticsSelectedDate).order('created_at', { ascending: true })
+    if (issuesError) setError(`Разбор проблемных рейсов: ${issuesError.message}. Проверьте миграцию 0013_transport_statistics_journal.sql.`)
+    else setStatisticsIssues((data || []) as StatisticsIssue[])
+    setStatisticsIssuesLoading(false)
+  }
+
+  async function saveDailyStatistics(row: DailyStatistics): Promise<boolean> {
+    if (!supabase || !profile || !canAccessStatisticsJournal(profile)) return false
+    if ((Number(row.dropped_closed) || 0) > (Number(row.dropped) || 0)) { setError('Число закрытых скинутых рейсов не может быть больше общего числа скинутых.'); return false }
+    setStatisticsSavingDate(row.stat_date)
+    const payload = {
+      stat_date: row.stat_date,
+      total_flights: Math.max(0, Number(row.total_flights) || 0),
+      not_redeemed: Math.max(0, Number(row.not_redeemed) || 0),
+      disruptions: Math.max(0, Number(row.disruptions) || 0),
+      dropped: Math.max(0, Number(row.dropped) || 0),
+      dropped_closed: Math.max(0, Number(row.dropped_closed) || 0),
+      delays: Math.max(0, Number(row.delays) || 0),
+      updated_by: profile.id
+    }
+    const { data, error: saveError } = await supabase.from('transport_daily_statistics').upsert(payload, { onConflict: 'stat_date' }).select('*').single()
+    if (saveError) { setError(`Не удалось сохранить статистику за ${dateLabel(row.stat_date)}: ${saveError.message}`); setStatisticsSavingDate(null); return false }
+    setStatisticsRows((current) => [...current.filter((item) => item.stat_date !== row.stat_date), data as DailyStatistics].sort((a, b) => a.stat_date.localeCompare(b.stat_date)))
+    setStatisticsDirtyDates((current) => current.filter((date) => date !== row.stat_date))
+    setStatisticsSavingDate(null)
+    setNotice(`Статистика за ${dateLabel(row.stat_date)} сохранена.`)
+    return true
+  }
+
+  async function saveStatisticsIssue(draft: StatisticsIssueDraft, editingId: string | null): Promise<boolean> {
+    if (!supabase || !profile || !canAccessStatisticsJournal(profile)) return false
+    if (!draft.trip_number.trim() || !draft.route.trim() || !draft.responsible_party.trim()) {
+      setError('Заполните номер рейса, маршрут и ответственную сторону.')
+      return false
+    }
+    setStatisticsIssueSaving(true)
+    const amount = Math.max(0, Number(draft.amount) || 0)
+    const payload = {
+      event_date: statisticsSelectedDate,
+      event_type: draft.event_type,
+      trip_number: draft.trip_number.trim(),
+      route: draft.route.trim(),
+      responsible_party: draft.responsible_party.trim(),
+      carrier: draft.carrier.trim() || null,
+      amount,
+      flag_20_percent: draft.flag_20_percent,
+      comment: draft.comment.trim() || null,
+      updated_by: profile.id
+    }
+    const result = editingId
+      ? await supabase.from('transport_issue_events').update(payload).eq('id', editingId)
+      : await supabase.from('transport_issue_events').insert({ ...payload, created_by: profile.id })
+    if (result.error) { setError(`Не удалось сохранить проблемный рейс: ${result.error.message}`); setStatisticsIssueSaving(false); return false }
+    await loadStatisticsIssues()
+    setStatisticsIssueSaving(false)
+    setNotice(editingId ? 'Запись о проблемном рейсе обновлена.' : 'Проблемный рейс добавлен в разбор.')
+    return true
+  }
+
+  async function deleteStatisticsIssue(issueId: string) {
+    if (!supabase || !profile || !canAccessStatisticsJournal(profile)) return
+    const { error: deleteError } = await supabase.from('transport_issue_events').delete().eq('id', issueId)
+    if (deleteError) { setError(`Не удалось удалить запись: ${deleteError.message}`); return }
+    await loadStatisticsIssues()
+    setNotice('Запись удалена из разбора проблемных рейсов.')
+  }
 
   async function loadNotifications() {
     if (!supabase || !profile) return
@@ -920,17 +1060,18 @@ function App() {
   const isSuperAdmin = !!profile && portalRoleOf(profile) === 'super_admin'
   const isPortalOnly = !!profile && isPortalOnlyRole(portalRoleOf(profile))
   const visiblePortalModules = profile ? portalModules.filter((module) => roleModuleAccess[portalRoleOf(profile)].includes(module.key)) : []
-  const pageTitles: Record<View, string> = { 'portal-home': 'Мои модули', overview: 'Обзор', calendar: 'Календарь', requests: 'Заявки на транспорт', reports: 'Отчёты', users: 'Пользователи', directory: 'Справочник БЕ и РЦ', settings: 'Настройки', history: 'История изменений', instructions: 'Инструкция' }
+  const pageTitles: Record<View, string> = { 'portal-home': 'Мои модули', overview: 'Обзор', calendar: 'Календарь', requests: 'Заявки на транспорт', 'stats-journal': 'Журнал статистики', reports: 'Отчёты', users: 'Пользователи', directory: 'Справочник БЕ и РЦ', settings: 'Настройки', history: 'История изменений', instructions: 'Инструкция' }
 
   if (!supabaseConfigured) return <SetupScreen />
   if (!session || !profile) return <LoginScreen login={login} password={password} setLogin={setLogin} setPassword={setPassword} signIn={signIn} busy={loginBusy} error={error} />
 
   const canViewStaffPages = supportsExistingRequests(profile) && (profile.role === 'dispatcher' || profile.role === 'admin')
   const canCreateRequest = supportsExistingRequests(profile) && (profile.role === 'customer' || profile.role === 'dispatcher' || profile.role === 'admin')
-  const defaultNavItems: { key: View; label: string; icon: typeof LayoutDashboard; admin?: boolean; staff?: boolean }[] = [
+  const defaultNavItems: { key: View; label: string; icon: typeof LayoutDashboard; admin?: boolean; staff?: boolean; journal?: boolean }[] = [
     { key: 'overview', label: 'Обзор', icon: LayoutDashboard },
     { key: 'calendar', label: 'Календарь', icon: CalendarDays },
     { key: 'requests', label: 'Заявки', icon: FileSpreadsheet },
+    { key: 'stats-journal', label: 'Журнал статистики', icon: Activity, journal: true },
     { key: 'reports', label: 'Отчёты', icon: Activity, staff: true },
     { key: 'users', label: 'Пользователи', icon: Users, admin: true },
     { key: 'directory', label: 'Справочник', icon: Building2, admin: true },
@@ -967,7 +1108,7 @@ function App() {
       <aside className={`sidebar ${sidebarOpen ? 'sidebar-open' : ''}`}>
         <div className="sidebar-caption">РАЗДЕЛЫ МОДУЛЯ</div>
         <nav className="side-nav">
-          {navItems.filter((item) => (profile.role !== 'utz' && profile.role !== 'customer' || item.key !== 'overview') && (!item.admin || isAdmin) && (!item.staff || canViewStaffPages)).map((item) => {
+          {navItems.filter((item) => (profile.role !== 'utz' && profile.role !== 'customer' || item.key !== 'overview') && (!item.admin || isAdmin || isSuperAdmin) && (!item.staff || canViewStaffPages) && (!item.journal || canAccessStatisticsJournal(profile))).map((item) => {
             const Icon = item.icon
             return <button key={item.key} className={`nav-link ${view === item.key ? 'active' : ''}`} onClick={() => { setView(item.key); setSidebarOpen(false); setError(''); setNotice('') }}><Icon size={18} /><span>{item.label}</span>{item.key === 'requests' && activeRequests.length > 0 && <em>{activeRequests.length}</em>}</button>
           })}
@@ -981,6 +1122,13 @@ function App() {
         {!isPortalOnly && view === 'overview' && profile.role !== 'customer' && <OverviewView profile={profile} requests={ownRequests} occupancy={occupancy} units={units} onNavigate={setView} onRequest={() => setRequestModal({ open: true })} onOpenRequest={(request) => setRequestModal({ open: true, request })} onSelectFilter={(filter) => { setRequesterFilter(''); setFromFilter(''); setToFilter(''); setStatusFilter(filter); setShowCancelled(filter === 'all' || filter === 'cancelled'); setView('requests') }} />}
         {!isPortalOnly && view === 'calendar' && <CalendarView days={calendarDays} requests={ownRequests} allRequests={requests} searchRequests={searchRequests} slots={calendarSlots} occupancy={occupancy} selectedDay={selectedDay} setSelectedDay={setSelectedDay} profile={profile} units={units} minCreateDate={iso(new Date(today.getFullYear(), today.getMonth(), today.getDate() + (profile.role === 'customer' ? (Number(bookingAdvanceDays) || 0) : 0)))} reserveSlotLimit={Number(reserveSlotLimit) || 0} showPrevious30Days={showPrevious30Days} setShowPrevious30Days={setShowPrevious30Days} onCreate={(slot, date) => setRequestModal({ open: true, slot, date })} onOpen={(request) => setRequestModal({ open: true, request })} onCancel={cancelRequest} onDownloadRegistry={(path, name) => downloadPrivateFile(path, name)} onExportCsv={exportSelectedRequestsCsv} onExportRegistries={exportSelectedRegistries} />}
         {!isPortalOnly && view === 'requests' && <RequestsView requests={visibleRequests} units={units} profile={profile} requesterFilter={requesterFilter} setRequesterFilter={setRequesterFilter} fromFilter={fromFilter} setFromFilter={setFromFilter} toFilter={toFilter} setToFilter={setToFilter} statusFilter={statusFilter} setStatusFilter={setStatusFilter} showCancelled={showCancelled} setShowCancelled={setShowCancelled} onStatus={changeStatus} onEdit={(request) => setRequestModal({ open: true, request })} onCancel={cancelRequest} onDownloadRegistry={(path, name) => downloadPrivateFile(path, name)} />}
+        {!isPortalOnly && view === 'stats-journal' && canAccessStatisticsJournal(profile) && <StatisticsJournalView
+          month={statisticsMonth} setMonth={(next) => { setStatisticsMonth(new Date(next.getFullYear(), next.getMonth(), 1)); setStatisticsSelectedDate(iso(new Date(next.getFullYear(), next.getMonth(), 1))) }}
+          rows={statisticsRows} dirtyDates={statisticsDirtyDates} loading={statisticsLoading} savingDate={statisticsSavingDate}
+          onChangeRow={(date, field, value) => { setStatisticsRows((current) => { const existing = current.find((row) => row.stat_date === date); const base: DailyStatistics = existing || { stat_date: date, total_flights: null, not_redeemed: null, disruptions: null, dropped: null, dropped_closed: null, delays: null }; const next = { ...base, [field]: value }; return existing ? current.map((row) => row.stat_date === date ? next : row) : [...current, next].sort((a, b) => a.stat_date.localeCompare(b.stat_date)) }); setStatisticsDirtyDates((current) => current.includes(date) ? current : [...current, date]) }}
+          onSaveRow={saveDailyStatistics} selectedDate={statisticsSelectedDate} onSelectDate={setStatisticsSelectedDate}
+          issues={statisticsIssues} issuesLoading={statisticsIssuesLoading} onSaveIssue={saveStatisticsIssue} onDeleteIssue={deleteStatisticsIssue}
+          issueSaving={statisticsIssueSaving} />}
         {!isPortalOnly && view === 'users' && isAdmin && <UsersView people={people} units={units} currentUserId={profile.id} formOpen={showUserForm} setFormOpen={setShowUserForm} draft={userDraft} setDraft={setUserDraft} onSubmit={createUser} onToggle={toggleUser} onEdit={openUserEditor} saving={saving} canAssignSuperAdmin={isSuperAdmin} />}
         {!isPortalOnly && view === 'directory' && isAdmin && <DirectoryView units={units} formOpen={unitFormOpen} setFormOpen={setUnitFormOpen} draft={unitDraft} setDraft={setUnitDraft} onSubmit={saveUnit} onToggle={toggleUnit} onEdit={openUnitEditor} saving={saving} />}
         {!isPortalOnly && view === 'settings' && isAdmin && <SettingsView bookingAdvanceDays={bookingAdvanceDays} setBookingAdvanceDays={setBookingAdvanceDays} reserveSlotLimit={reserveSlotLimit} setReserveSlotLimit={setReserveSlotLimit} roleLimits={roleLimits} setRoleLimits={setRoleLimits} onSubmit={saveSettings} saving={saving} templateName={registryTemplateName} templateUploading={templateUploading} onTemplateUpload={uploadRegistryTemplate} onDownloadTemplate={downloadRegistryTemplate} />}
@@ -1123,6 +1271,111 @@ function PortalLandingView({ role, modules }: { role: PortalRole; modules: typeo
   </div>
 }
 
+function StatisticsJournalView({ month, setMonth, rows, dirtyDates, loading, savingDate, onChangeRow, onSaveRow, selectedDate, onSelectDate, issues, issuesLoading, onSaveIssue, onDeleteIssue, issueSaving }: {
+  month: Date; setMonth: (month: Date) => void; rows: DailyStatistics[]; dirtyDates: string[]; loading: boolean; savingDate: string | null
+  onChangeRow: (date: string, field: keyof Pick<DailyStatistics, 'total_flights' | 'not_redeemed' | 'disruptions' | 'dropped' | 'dropped_closed' | 'delays'>, value: number | null) => void
+  onSaveRow: (row: DailyStatistics) => Promise<boolean>; selectedDate: string; onSelectDate: (date: string) => void
+  issues: StatisticsIssue[]; issuesLoading: boolean; onSaveIssue: (draft: StatisticsIssueDraft, editingId: string | null) => Promise<boolean>; onDeleteIssue: (id: string) => void; issueSaving: boolean
+}) {
+  const [draft, setDraft] = useState<StatisticsIssueDraft>(emptyStatisticsIssueDraft())
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const monthStart = new Date(month.getFullYear(), month.getMonth(), 1)
+  const dayCount = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate()
+  const monthRows = useMemo(() => Array.from({ length: dayCount }, (_, index) => {
+    const statDate = iso(new Date(month.getFullYear(), month.getMonth(), index + 1))
+    return rows.find((row) => row.stat_date === statDate) || { stat_date: statDate, total_flights: null, not_redeemed: null, disruptions: null, dropped: null, dropped_closed: null, delays: null }
+  }), [rows, month.getFullYear(), month.getMonth(), dayCount])
+  const totals = monthRows.reduce((acc, row) => {
+    acc.total_flights += Number(row.total_flights) || 0
+    acc.not_redeemed += Number(row.not_redeemed) || 0
+    acc.disruptions += Number(row.disruptions) || 0
+    acc.dropped += Number(row.dropped) || 0
+    acc.dropped_closed += Number(row.dropped_closed) || 0
+    acc.delays += Number(row.delays) || 0
+    return acc
+  }, { total_flights: 0, not_redeemed: 0, disruptions: 0, dropped: 0, dropped_closed: 0, delays: 0 })
+  const problemCount = totals.disruptions + totals.not_redeemed + totals.dropped - totals.dropped_closed
+  const pct = (n: number, d: number) => d > 0 ? `${(n / d * 100).toFixed(1).replace('.', ',')}%` : '—'
+  const eventLabels: Record<StatisticsIssueType, string> = { not_redeemed: 'Не выкуплено', disruption: 'Срыв', dropped: 'Скинуто', delay: 'Опоздание' }
+  const penalty = Math.round((Math.max(0, Number(draft.amount) || 0) * 0.2 + Number.EPSILON) * 100) / 100
+
+  useEffect(() => { setDraft(emptyStatisticsIssueDraft()); setEditingId(null) }, [selectedDate])
+
+  const editIssue = (issue: StatisticsIssue) => {
+    setEditingId(issue.id)
+    setDraft({ event_type: issue.event_type, trip_number: issue.trip_number, route: issue.route, responsible_party: issue.responsible_party, carrier: issue.carrier || '', amount: String(issue.amount || ''), flag_20_percent: issue.flag_20_percent, comment: issue.comment || '' })
+  }
+  const submitIssue = async (event: FormEvent) => {
+    event.preventDefault()
+    const ok = await onSaveIssue(draft, editingId)
+    if (ok) { setDraft(emptyStatisticsIssueDraft()); setEditingId(null) }
+  }
+  const canSwitchMonth = () => dirtyDates.length === 0 || window.confirm('Есть несохранённые показатели. Перейти к другому месяцу без сохранения изменений?')
+  const changeMonth = (offset: number) => { if (canSwitchMonth()) setMonth(new Date(month.getFullYear(), month.getMonth() + offset, 1)) }
+  const fieldInput = (row: DailyStatistics, field: keyof Pick<DailyStatistics, 'total_flights' | 'not_redeemed' | 'disruptions' | 'dropped' | 'dropped_closed' | 'delays'>) => <input
+    className="statistics-cell-input" type="number" min="0" step="1" inputMode="numeric" disabled={loading || !!savingDate} value={row[field] ?? ''} aria-label={`${dateLabel(row.stat_date)} — ${field}`}
+    onClick={(event) => event.stopPropagation()} onChange={(event) => { const raw = event.target.value; onChangeRow(row.stat_date, field, raw === '' ? null : Math.max(0, Math.floor(Number(raw) || 0))) }} />
+
+  return <div className="statistics-journal">
+    <section className="statistics-month-header surface-card">
+      <div><span className="statistics-eyebrow">ТРАНСПОРТНАЯ ЛОГИСТИКА</span><h2>Ежедневные показатели рейсов</h2><p>Вводите сводные значения по каждому дню. Проценты и проблемные рейсы рассчитываются автоматически.</p></div>
+      <div className="statistics-month-controls"><button className="icon-button" onClick={() => changeMonth(-1)} title="Предыдущий месяц"><ChevronLeft size={17}/></button><strong>{monthTitle(monthStart)}</strong><button className="icon-button" onClick={() => changeMonth(1)} title="Следующий месяц"><ChevronRight size={17}/></button><button className="button button-secondary button-compact" onClick={() => { if (canSwitchMonth()) setMonth(new Date(today.getFullYear(), today.getMonth(), 1)) }}>Текущий месяц</button></div>
+    </section>
+    <div className="statistics-kpis">
+      <div className="statistics-kpi"><span>Всего рейсов</span><strong>{totals.total_flights}</strong></div>
+      <div className="statistics-kpi"><span>Срывы</span><strong>{totals.disruptions}</strong><small>{pct(totals.disruptions, totals.total_flights)}</small></div>
+      <div className="statistics-kpi"><span>Опоздания</span><strong>{totals.delays}</strong><small>{pct(totals.delays, totals.total_flights)}</small></div>
+      <div className="statistics-kpi statistics-kpi-alert"><span>Проблемные рейсы</span><strong>{problemCount}</strong><small>{pct(problemCount, totals.total_flights)} от общего числа</small></div>
+    </div>
+    <div className="statistics-workspace">
+      <section className="surface-card statistics-grid-card">
+        <div className="statistics-card-heading"><div><h3>Сетка месяца</h3><p>Нажмите на дату, чтобы открыть разбор событий справа</p></div>{loading && <span className="statistics-loading"><span className="spinner"/> Загрузка</span>}</div>
+        <div className="statistics-table-scroll"><table className="statistics-table"><thead><tr>
+          <th>Дата</th><th>Всего<br/>рейсов</th><th>Не<br/>выкуплено</th><th>Срывы</th><th>Скинуто</th><th>Закрыто<br/>скинутых</th><th>Опоздания</th><th>% не<br/>выкуплено</th><th>% срывов</th><th>% скинуто</th><th>% опозданий</th><th>Проблемные<br/>рейсы</th><th>Доля<br/>проблемных</th><th></th>
+        </tr></thead><tbody>{monthRows.map((row) => {
+          const total = Number(row.total_flights) || 0
+          const nr = Number(row.not_redeemed) || 0
+          const dis = Number(row.disruptions) || 0
+          const drop = Number(row.dropped) || 0
+          const closed = Number(row.dropped_closed) || 0
+          const delays = Number(row.delays) || 0
+          const problem = dis + nr + drop - closed
+          const dirty = dirtyDates.includes(row.stat_date)
+          const saved = !!row.id
+          const invalidClosed = closed > drop
+          return <tr key={row.stat_date} className={`${selectedDate === row.stat_date ? 'selected' : ''} ${problem > 0 || delays > 0 ? 'has-issues' : ''}`} onClick={() => onSelectDate(row.stat_date)}>
+            <td><button type="button" className="statistics-date-button" onClick={() => onSelectDate(row.stat_date)}>{new Date(`${row.stat_date}T00:00:00`).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })}</button></td>
+            <td>{fieldInput(row, 'total_flights')}</td><td>{fieldInput(row, 'not_redeemed')}</td><td>{fieldInput(row, 'disruptions')}</td><td>{fieldInput(row, 'dropped')}</td><td>{fieldInput(row, 'dropped_closed')}</td><td>{fieldInput(row, 'delays')}</td>
+            <td>{pct(nr,total)}</td><td>{pct(dis,total)}</td><td>{pct(drop,total)}</td><td>{pct(delays,total)}</td><td className={problem > 0 ? 'statistics-problem-value' : ''}>{problem}</td><td>{pct(problem,total)}</td>
+            <td><button type="button" className={`statistics-save-row ${dirty ? 'dirty' : ''}`} disabled={!dirty || invalidClosed || !!savingDate} onClick={(event) => { event.stopPropagation(); void onSaveRow(row) }} title={invalidClosed ? 'Закрыто скинутых не может быть больше числа скинутых' : dirty ? 'Сохранить показатели дня' : saved ? 'Данные дня сохранены' : 'Нет изменений'}>{savingDate === row.stat_date ? <span className="spinner"/> : dirty ? <Save size={14}/> : saved ? <CheckCircle2 size={14}/> : <span>—</span>}</button></td>
+          </tr>
+        })}</tbody><tfoot><tr><th>Итого за месяц</th><th>{totals.total_flights}</th><th>{totals.not_redeemed}</th><th>{totals.disruptions}</th><th>{totals.dropped}</th><th>{totals.dropped_closed}</th><th>{totals.delays}</th><th>{pct(totals.not_redeemed,totals.total_flights)}</th><th>{pct(totals.disruptions,totals.total_flights)}</th><th>{pct(totals.dropped-totals.dropped_closed,totals.total_flights)}</th><th>{pct(totals.delays,totals.total_flights)}</th><th>{problemCount}</th><th>{pct(problemCount,totals.total_flights)}</th><th/></tr></tfoot></table></div>
+        <div className="statistics-grid-footnote">Сводные значения вводятся в сетку, детализация отдельных рейсов — справа. Дневной «% скинуто» считается от всех скинутых рейсов; месячный — за вычетом закрытых скинутых. Опоздания учитываются отдельно и не входят в формулу проблемных рейсов.</div>
+      </section>
+      <aside className="surface-card statistics-issues-card">
+        <div className="statistics-card-heading"><div><h3>Разбор проблемных рейсов</h3><p>{dateLabel(selectedDate, { day: 'numeric', month: 'long', year: 'numeric' })}</p></div><span className="statistics-issue-count">{issues.length}</span></div>
+        <form className="statistics-issue-form" onSubmit={submitIssue}>
+          <div className="statistics-form-title">{editingId ? 'Редактирование события' : 'Добавить событие'}</div>
+          <label>Тип события<select value={draft.event_type} onChange={(e) => setDraft({ ...draft, event_type: e.target.value as StatisticsIssueType })}><option value="disruption">Срыв</option><option value="dropped">Скинуто</option><option value="not_redeemed">Не выкуплено</option><option value="delay">Опоздание</option></select></label>
+          <div className="statistics-form-two"><label>Номер рейса<input value={draft.trip_number} onChange={(e) => setDraft({ ...draft, trip_number: e.target.value })} placeholder="Например, 00-00001234" required/></label><label>Маршрут<input value={draft.route} onChange={(e) => setDraft({ ...draft, route: e.target.value })} placeholder="Подольск — Иваново" required/></label></div>
+          <div className="statistics-form-two"><label>Ответственная сторона<select value={draft.responsible_party} onChange={(e) => setDraft({ ...draft, responsible_party: e.target.value })}><option>Перевозчик</option><option>РЦ</option><option>БЕ</option><option>Заказчик</option><option>Другое</option><option>Не установлена</option></select></label><label>Перевозчик / контрагент<input value={draft.carrier} onChange={(e) => setDraft({ ...draft, carrier: e.target.value })} placeholder="ИП / организация"/></label></div>
+          <div className="statistics-form-two"><label>Сумма рейса, ₽<input type="number" min="0" step="0.01" value={draft.amount} onChange={(e) => setDraft({ ...draft, amount: e.target.value })} placeholder="0,00"/></label><label>20% от суммы, ₽<input value={penalty.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} readOnly/></label></div>
+          <label className="statistics-checkbox"><input type="checkbox" checked={draft.flag_20_percent} onChange={(e) => setDraft({ ...draft, flag_20_percent: e.target.checked })}/> Отметка по сумме 20%</label>
+          <label>Причина и комментарий<textarea rows={2} value={draft.comment} onChange={(e) => setDraft({ ...draft, comment: e.target.value })} placeholder="Опишите обстоятельства события"/></label>
+          <div className="statistics-form-actions"><button type="submit" className="button button-primary" disabled={issueSaving}>{issueSaving ? 'Сохраняем…' : editingId ? 'Сохранить изменения' : 'Добавить в разбор'}</button>{editingId && <button type="button" className="button button-secondary" onClick={() => { setEditingId(null); setDraft(emptyStatisticsIssueDraft()) }}>Отмена</button>}</div>
+        </form>
+        <div className="statistics-issues-list-heading">События за день</div>
+        {issuesLoading ? <div className="statistics-empty">Загружаем записи…</div> : issues.length === 0 ? <div className="statistics-empty">За этот день проблемные рейсы не добавлены.</div> : <div className="statistics-issues-list">{issues.map((issue) => <article className="statistics-issue-item" key={issue.id}>
+          <div className="statistics-issue-top"><span className={`statistics-event-type type-${issue.event_type}`}>{eventLabels[issue.event_type]}</span><div className="statistics-issue-actions"><button type="button" onClick={() => editIssue(issue)} title="Редактировать запись"><Pencil size={13}/></button><button type="button" onClick={() => { if (window.confirm('Удалить запись о проблемном рейсе?')) onDeleteIssue(issue.id) }} title="Удалить запись"><Trash2 size={13}/></button></div></div>
+          <strong>{issue.trip_number}</strong><span className="statistics-issue-route">{issue.route}</span><div className="statistics-issue-meta"><span>{issue.responsible_party}</span>{issue.carrier && <span>{issue.carrier}</span>}</div>
+          {(Number(issue.amount) > 0) && <div className="statistics-issue-money">Рейс: {Number(issue.amount).toLocaleString('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 2 })} · 20%: {Number(issue.amount_20_percent).toLocaleString('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 2 })}{issue.flag_20_percent ? ' · отмечено' : ''}</div>}
+          {issue.comment && <p>{issue.comment}</p>}
+        </article>)}</div>}
+      </aside>
+    </div>
+  </div>
+}
+
 function SetupScreen() {
   return <div className="setup-screen"><div className="setup-card"><img className="puls-brand-logo setup-puls-logo" src="/assets/puls-logo-approved.png" alt="ПУЛЬС — портал управления логистикой и сервисом"/><div className="setup-mark"><Settings2 size={22}/></div><h1>Требуется настройка подключения</h1><p>В окружении проекта не найдены параметры Supabase. Добавьте в Vercel переменные <code>VITE_SUPABASE_URL</code> и <code>VITE_SUPABASE_ANON_KEY</code>, затем выполните новое развёртывание.</p></div></div>
 }
@@ -1138,6 +1391,7 @@ function getSubtitle(view: View, profile: Profile) {
   if (view === 'calendar') return 'Планирование основных и резервных транспортных слотов на ближайшие 30 дней.'
   if (view === 'reports') return 'Заявки, направления, типы груза и скорость закрытия за выбранный период.'
   if (view === 'requests') return 'Поиск, контроль статусов и работа с заявками за выбранный месяц.'
+  if (view === 'stats-journal') return 'Ежедневные показатели рейсов и разбор проблемных ситуаций за выбранный месяц.'
   if (view === 'users') return 'Создание учётных записей, редактирование ролей и управление доступом.'
   if (view === 'directory') return 'Добавление и редактирование бизнес-единиц и распределительных центров.'
   if (view === 'settings') return 'Настройка лимитов заявок и минимального срока предварительной записи.'
