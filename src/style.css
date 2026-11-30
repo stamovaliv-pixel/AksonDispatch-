@@ -1626,7 +1626,7 @@ html[data-theme="dark"] .calendar-day:is(:hover, .selected) .calendar-capacities
   min-height: 48px;
   display: flex;
   align-items: center;
-  gap: 17px;
+  gap: 7px;
   padding: 7px 32px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
@@ -1646,17 +1646,21 @@ html[data-theme="dark"] .calendar-day:is(:hover, .selected) .calendar-capacities
   align-items: center;
   gap: 7px;
   min-width: max-content;
+  flex: 0 0 auto;
 }
 .portal-module-item {
-  min-height: 32px;
+  min-height: 36px;
+  width: 184px;
+  flex: 0 0 184px;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  justify-content: center;
+  gap: 8px;
   padding: 6px 10px;
   border: 1px solid transparent;
   border-radius: 9px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 650;
   white-space: nowrap;
 }
@@ -1676,6 +1680,34 @@ html[data-theme="dark"] .calendar-day:is(:hover, .selected) .calendar-capacities
   font-weight: 600;
   margin-left: 2px;
 }
+.portal-module-nav-tools {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+.portal-instruction-link {
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px 13px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  color: var(--muted);
+  background: var(--surface-soft);
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: .18s ease;
+}
+.portal-instruction-link:hover, .portal-instruction-link.active {
+  color: var(--primary);
+  border-color: color-mix(in srgb, var(--primary) 28%, var(--border));
+  background: color-mix(in srgb, var(--primary) 6%, var(--surface));
+}
 @media (max-width: 850px) {
   .portal-module-nav { padding: 7px 16px; gap: 12px; }
 }
@@ -1684,6 +1716,8 @@ html[data-theme="dark"] .calendar-day:is(:hover, .selected) .calendar-capacities
   .portal-module-nav-label { font-size: 8px; }
   .portal-module-item { min-height: 30px; padding: 5px 8px; font-size: 9px; }
   .portal-module-item small { display: none; }
+  .portal-module-item { width: 174px; flex-basis: 174px; }
+  .portal-instruction-link { min-height: 30px; padding: 5px 9px; font-size: 9px; }
 }
 
 /* ПУЛЬС: общая оболочка портала и безопасные посадочные страницы новых ролей. */
@@ -1742,8 +1776,8 @@ html[data-theme="dark"] .portal-module-item.pending {
 @media (min-width: 851px) {
   .app-topbar { padding-left: 0; }
   .brand-area { width: 203px; flex: 0 0 203px; min-width: 203px; height: 100%; justify-content: center; padding: 0; border-right: 1px solid var(--border); }
-  .brand-area > img.puls-brand-logo { width: 203px; height: 58px; }
-  .portal-module-nav { position: relative; padding-left: 203px; }
+  .brand-area > img.puls-brand-logo { width: 202px; height: 58px; }
+  .portal-module-nav { position: relative; padding-left: 210px; }
   .portal-module-nav-label { position: absolute; left: 0; top: 0; bottom: 0; width: 203px; display: grid; place-items: center; border-right: 1px solid var(--border); text-align: center; }
 }
 @media (max-width: 850px) {
@@ -1978,3 +2012,6 @@ html[data-theme="dark"] .carriers-table tbody tr:hover { background: rgba(55,111
   .carrier-period-controls .button { width: 100%; }
   .carrier-fine-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+html[data-theme="dark"] .portal-instruction-link { color: #b2c0cf; border-color: var(--border); background: var(--surface-soft); }
+html[data-theme="dark"] .portal-instruction-link:hover, html[data-theme="dark"] .portal-instruction-link.active { color: #9bc9f7; border-color: #355b7c; background: rgba(50, 112, 164, .18); }

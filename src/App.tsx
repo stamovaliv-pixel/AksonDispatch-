@@ -1145,8 +1145,7 @@ function App() {
     { key: 'users', label: 'Пользователи', icon: Users, admin: true },
     { key: 'directory', label: 'Справочник', icon: Building2, admin: true },
     { key: 'settings', label: 'Настройки', icon: SlidersHorizontal, admin: true },
-    { key: 'history', label: 'История', icon: HistoryIcon, staff: true },
-    { key: 'instructions', label: 'Инструкция', icon: BookOpen }
+    { key: 'history', label: 'История', icon: HistoryIcon, staff: true }
   ]
   const navItems = isPortalOnly
     ? [{ key: 'portal-home' as View, label: 'Мои модули', icon: Layers3 }]
@@ -1167,10 +1166,15 @@ function App() {
           const requestsLive = module.key === 'requests' && !isPortalOnly
           const status = isPortalOnly && module.key === 'requests' ? 'Операции уточняются' : module.status
           const detail = module.detail || status
-          return <div key={module.key} className={`portal-module-item ${requestsLive ? 'active' : 'pending'}`} aria-current={requestsLive ? 'page' : undefined} title={requestsLive ? 'Действующий модуль. Включает транспортные заявки; журнал диспетчера будет его внутренним разделом.' : detail || 'Модуль будет подключён отдельным этапом.'}>
-            <Icon size={16} /><span>{module.label}</span>{detail && <small>{detail}</small>}
+          return <div key={module.key} className={`portal-module-item ${requestsLive ? 'active' : 'pending'}`} aria-current={requestsLive ? 'page' : undefined} title={requestsLive ? 'Действующий модуль транспортной логистики.' : detail || 'Модуль будет подключён отдельным этапом.'}>
+            <Icon size={16} /><span>{module.label}</span>
           </div>
         })}
+      </div>
+      <div className="portal-module-nav-tools">
+        <button type="button" className={`portal-instruction-link ${view === 'instructions' ? 'active' : ''}`} onClick={() => { setView('instructions'); setSidebarOpen(false); setError(''); setNotice('') }} aria-current={view === 'instructions' ? 'page' : undefined}>
+          <BookOpen size={16} /><span>Инструкция</span>
+        </button>
       </div>
     </nav>
     <div className="workspace">
@@ -1206,7 +1210,7 @@ function App() {
         {!isPortalOnly && view === 'directory' && isAdmin && <DirectoryView units={units} formOpen={unitFormOpen} setFormOpen={setUnitFormOpen} draft={unitDraft} setDraft={setUnitDraft} onSubmit={saveUnit} onToggle={toggleUnit} onEdit={openUnitEditor} saving={saving} />}
         {!isPortalOnly && view === 'settings' && isAdmin && <SettingsView bookingAdvanceDays={bookingAdvanceDays} setBookingAdvanceDays={setBookingAdvanceDays} reserveSlotLimit={reserveSlotLimit} setReserveSlotLimit={setReserveSlotLimit} roleLimits={roleLimits} setRoleLimits={setRoleLimits} onSubmit={saveSettings} saving={saving} templateName={registryTemplateName} templateUploading={templateUploading} onTemplateUpload={uploadRegistryTemplate} onDownloadTemplate={downloadRegistryTemplate} />}
         {!isPortalOnly && view === 'reports' && canViewStaffPages && <ReportsView rows={reportRows} packagingRows={packagingReportRows} from={reportsFrom} setFrom={setReportsFrom} to={reportsTo} setTo={setReportsTo} loading={reportsLoading} onGenerate={loadReports} />}
-        {!isPortalOnly && view === 'instructions' && <InstructionsView role={profile.role} />}
+        {view === 'instructions' && <InstructionsView role={profile.role} />}
         {!isPortalOnly && view === 'history' && canViewStaffPages && <HistoryView rows={auditRows} people={people} hasMore={historyHasMore} loadingMore={historyLoadingMore} onLoadMore={() => loadHistory(true)} search={historySearch} setSearch={setHistorySearch} entity={historyEntity} setEntity={setHistoryEntity} from={historyFrom} setFrom={setHistoryFrom} to={historyTo} setTo={setHistoryTo} onRefresh={loadHistory} />}
         <footer className="app-footer"><span>ПУЛЬС</span><span>Портал управления логистикой и сервисом · {new Date().getFullYear()}</span></footer>
       </main>
