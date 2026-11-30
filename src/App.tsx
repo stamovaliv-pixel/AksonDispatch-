@@ -109,6 +109,8 @@ const dispatcherPositions: DispatcherPosition[] = ['Диспетчер', 'Рук
 const portalRoleOf = (profile: Pick<Profile, 'portal_role' | 'role'>): PortalRole => profile.portal_role || profile.role
 const isPortalOnlyRole = (role: PortalRole) => role === 'technician' || role === 'be'
 const canAccessStatisticsJournal = (profile: Pick<Profile, 'portal_role' | 'role'>) => ['super_admin', 'admin', 'dispatcher'].includes(portalRoleOf(profile))
+// Only transport operators (legacy portal role: dispatcher), admins and super admins may manage the carrier directory.
+const canManageTransportCarriers = (profile: Pick<Profile, 'portal_role' | 'role'>) => ['dispatcher', 'admin', 'super_admin'].includes(portalRoleOf(profile))
 const supportsExistingRequests = (profile: Pick<Profile, 'portal_role' | 'role'>) => !isPortalOnlyRole(portalRoleOf(profile))
 const statusNames: Record<RequestStatus, string> = { created: 'Создана', search: 'Поиск транспорта', confirmed: 'Подтверждена', completed: 'Выполнена', cancelled: 'Отменена' }
 const statusClasses: Record<RequestStatus, string> = { created: 'status-created', search: 'status-search', confirmed: 'status-confirmed', completed: 'status-completed', cancelled: 'status-cancelled' }
@@ -409,7 +411,7 @@ function App() {
   }
 
   async function saveCarrier() {
-    if (!supabase || !profile || !canAccessStatisticsJournal(profile)) return
+    if (!supabase || !profile || !canManageTransportCarriers(profile)) return
     const name = carrierDraft.name.trim().replace(/\s+/g, ' ')
     if (!name) { setError('Укажите наименование организации или ИП.'); return }
     if (name.length > 180) { setError('Наименование не должно превышать 180 символов.'); return }
@@ -1197,7 +1199,7 @@ function App() {
           issues={statisticsIssues} issuesLoading={statisticsIssuesLoading} onSaveIssue={saveStatisticsIssue} onDeleteIssue={deleteStatisticsIssue}
           issueSaving={statisticsIssueSaving} carriers={carriers} />}
         {!isPortalOnly && view === 'carriers' && canAccessStatisticsJournal(profile) && <CarriersView
-          carriers={carriers} loading={carriersLoading} draft={carrierDraft} setDraft={setCarrierDraft} onSave={saveCarrier} saving={carrierSaving}
+          carriers={carriers} loading={carriersLoading} draft={carrierDraft} setDraft={setCarrierDraft} onSave={saveCarrier} saving={carrierSaving} canManageCarriers={canManageTransportCarriers(profile)}
           penaltyFrom={carrierPenaltyFrom} setPenaltyFrom={(value) => { setCarrierPenaltyFrom(value); setCarrierPenaltyGenerated(false) }} penaltyTo={carrierPenaltyTo} setPenaltyTo={(value) => { setCarrierPenaltyTo(value); setCarrierPenaltyGenerated(false) }}
           penaltyRows={carrierPenaltyRows} penaltyLoading={carrierPenaltyLoading} penaltyGenerated={carrierPenaltyGenerated} onGenerate={loadCarrierPenaltyReport} />}
         {!isPortalOnly && view === 'users' && isAdmin && <UsersView people={people} units={units} currentUserId={profile.id} formOpen={showUserForm} setFormOpen={setShowUserForm} draft={userDraft} setDraft={setUserDraft} onSubmit={createUser} onToggle={toggleUser} onEdit={openUserEditor} saving={saving} canAssignSuperAdmin={isSuperAdmin} />}
@@ -1501,8 +1503,8 @@ function StatisticsJournalView({ month, setMonth, rows, dirtyDates, loading, sav
 
 
 type CarrierDraftState = { id: string; name: string }
-function CarriersView({ carriers, loading, draft, setDraft, onSave, saving, penaltyFrom, setPenaltyFrom, penaltyTo, setPenaltyTo, penaltyRows, penaltyLoading, penaltyGenerated, onGenerate }: {
-  carriers: TransportCarrier[]; loading: boolean; draft: CarrierDraftState; setDraft: (value: CarrierDraftState) => void; onSave: () => void; saving: boolean
+function CarriersView({ carriers, loading, draft, setDraft, onSave, saving, canManageCarriers, penaltyFrom, setPenaltyFrom, penaltyTo, setPenaltyTo, penaltyRows, penaltyLoading, penaltyGenerated, onGenerate }: {
+  carriers: TransportCarrier[]; loading: boolean; draft: CarrierDraftState; setDraft: (value: CarrierDraftState) => void; onSave: () => void; saving: boolean; canManageCarriers: boolean
   penaltyFrom: string; setPenaltyFrom: (value: string) => void; penaltyTo: string; setPenaltyTo: (value: string) => void
   penaltyRows: CarrierPenaltyEvent[]; penaltyLoading: boolean; penaltyGenerated: boolean; onGenerate: () => void
 }) {
@@ -1533,12 +1535,12 @@ function CarriersView({ carriers, loading, draft, setDraft, onSave, saving, pena
   return <div className="carriers-page">
     <section className="surface-card carriers-directory-card">
       <div className="carriers-section-head"><div><span className="statistics-eyebrow">ТРАНСПОРТНАЯ ЛОГИСТИКА</span><h2>Справочник перевозчиков</h2><p>Наименования организаций и ИП для выбора при разборе проблемных рейсов.</p></div><span className="carriers-count">{carriers.length} записей</span></div>
-      <form className="carrier-edit-form" onSubmit={(event) => { event.preventDefault(); onSave() }}>
+      {canManageCarriers ? <form className="carrier-edit-form" onSubmit={(event) => { event.preventDefault(); onSave() }}>
         <label className="carrier-name-field"><span>{draft.id ? 'Редактирование наименования' : 'Наименование организации или ИП'}</span><input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} maxLength={180} placeholder="Например, ООО «Транспорт» или ИП Иванов И.И." required /></label>
         <div className="carrier-form-actions"><button type="submit" className="button button-primary" disabled={saving || !draft.name.trim()}>{saving ? 'Сохранение…' : draft.id ? <><Save size={15}/> Сохранить</> : <><Plus size={15}/> Добавить перевозчика</>}</button>{draft.id && <button type="button" className="button button-secondary" onClick={() => setDraft({ id: '', name: '' })}>Отмена</button>}</div>
-      </form>
+      </form> : <div className="carrier-empty carrier-readonly-note">Просмотр справочника доступен. Добавлять и изменять перевозчиков могут оператор, администратор и суперадминистратор.</div>}
       <div className="carriers-list-toolbar"><strong>Список перевозчиков</strong><label className="carrier-search"><Search size={15}/><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Найти организацию или ИП"/></label></div>
-      {loading ? <div className="carrier-empty">Загружаем справочник…</div> : filteredCarriers.length ? <div className="carriers-table-wrap"><table className="carriers-table"><thead><tr><th>Наименование</th><th>Добавлен</th><th></th></tr></thead><tbody>{filteredCarriers.map((carrier) => <tr key={carrier.id}><td><strong>{carrier.name}</strong></td><td>{carrier.created_at ? dateLabel(carrier.created_at.slice(0, 10), { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'}</td><td><button type="button" className="icon-button" title={`Редактировать ${carrier.name}`} onClick={() => setDraft({ id: carrier.id, name: carrier.name })}><Pencil size={15}/></button></td></tr>)}</tbody></table></div> : <div className="carrier-empty">{search ? 'По вашему запросу ничего не найдено.' : 'Справочник пока пуст. Добавьте первого перевозчика.'}</div>}
+      {loading ? <div className="carrier-empty">Загружаем справочник…</div> : filteredCarriers.length ? <div className="carriers-table-wrap"><table className="carriers-table"><thead><tr><th>Наименование</th><th>Добавлен</th><th></th></tr></thead><tbody>{filteredCarriers.map((carrier) => <tr key={carrier.id}><td><strong>{carrier.name}</strong></td><td>{carrier.created_at ? dateLabel(carrier.created_at.slice(0, 10), { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'}</td><td>{canManageCarriers && <button type="button" className="icon-button" title={`Редактировать ${carrier.name}`} onClick={() => setDraft({ id: carrier.id, name: carrier.name })}><Pencil size={15}/></button>}</td></tr>)}</tbody></table></div> : <div className="carrier-empty">{search ? 'По вашему запросу ничего не найдено.' : 'Справочник пока пуст. Добавьте первого перевозчика.'}</div>}
     </section>
 
     <section className="surface-card carrier-fines-card">
