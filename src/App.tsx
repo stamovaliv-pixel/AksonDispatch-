@@ -1,6 +1,6 @@
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Activity, AlertCircle, ArrowRight, ArrowUpRight,
+  Activity, AlertCircle, AlertTriangle, ArrowRight, ArrowUpRight,
   Building2, CalendarDays, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight,
   CircleHelp, FileSpreadsheet, Filter, LayoutDashboard, LogOut, Menu, Moon,
   Package, Plus, RefreshCw, Search, Settings2, ShieldCheck, Sun, Truck, Users,
@@ -1610,15 +1610,14 @@ function OverviewView({ profile, requests, occupancy, units, onNavigate, onReque
   onOpenRequest: (request: TransportRequest) => void; onSelectFilter: (filter: RequestListFilter) => void
 }) {
   const periodRequests = requests.filter((r) => r.transport_date >= iso(new Date(today.getFullYear(), today.getMonth(), 1)) && r.transport_date <= iso(new Date(today.getFullYear(), today.getMonth() + 1, 0)))
-  const active = periodRequests.filter((r) => !['cancelled', 'completed'].includes(r.status)).length
   const todayRequests = requests.filter((r) => r.transport_date === iso(today))
   const todayOccupancy = occupancy.filter((slot) => slot.transport_date === iso(today) && slot.slot_type === 'main')
   const stats: { label: string; value: number; icon: typeof FileSpreadsheet; tone: string; hint: string; filter: RequestListFilter }[] = [
-    { label: 'Всего заявок', value: periodRequests.length, icon: FileSpreadsheet, tone: 'blue', hint: 'За текущий месяц · открыть все', filter: 'all' },
-    { label: 'В работе', value: active, icon: Activity, tone: 'orange', hint: 'Созданные, в поиске и подтверждённые', filter: 'active' },
+    { label: 'Новые', value: periodRequests.filter((r) => r.status === 'created').length, icon: AlertTriangle, tone: 'red', hint: 'Созданы и ещё не обрабатывались', filter: 'created' },
     { label: 'Подтверждено', value: periodRequests.filter((r) => r.status === 'confirmed').length, icon: CheckCircle2, tone: 'green', hint: 'Транспорт назначен', filter: 'confirmed' },
     { label: 'Выполнено', value: periodRequests.filter((r) => r.status === 'completed').length, icon: Truck, tone: 'violet', hint: 'Завершённые перевозки', filter: 'completed' },
-    { label: 'Отменено', value: periodRequests.filter((r) => r.status === 'cancelled').length, icon: Ban, tone: 'grey', hint: 'Отменённые заявки', filter: 'cancelled' }
+    { label: 'Отменено', value: periodRequests.filter((r) => r.status === 'cancelled').length, icon: Ban, tone: 'grey', hint: 'Отменённые заявки', filter: 'cancelled' },
+    { label: 'Всего заявок', value: periodRequests.length, icon: FileSpreadsheet, tone: 'blue', hint: 'За текущий месяц · открыть все', filter: 'all' }
   ]
   const next = requests.filter((r) => r.transport_date >= iso(today) && !['cancelled', 'completed'].includes(r.status)).sort((a, b) => a.transport_date.localeCompare(b.transport_date) || a.slot_type.localeCompare(b.slot_type) || a.slot_number - b.slot_number).slice(0, 5)
   return <div className="overview-page">

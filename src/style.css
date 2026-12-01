@@ -120,7 +120,7 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .registry-current-file { margin-top: 8px; }
 
 .stat-icon { width: 33px; height: 33px; border-radius: 9px; display: grid; place-items: center; margin-bottom: 9px; }
-.tone-blue { background: #eaf5fd; color: #2388c2; }.tone-orange { background: #fff4e8; color: #dc8b31; }.tone-green { background: #eaf8f0; color: #239b60; }.tone-violet { background: #f2edff; color: #8662c5; }
+.tone-blue { background: #eaf5fd; color: #2388c2; }.tone-orange { background: #fff4e8; color: #dc8b31; }.tone-green { background: #eaf8f0; color: #239b60; }.tone-violet { background: #f2edff; color: #8662c5; } .tone-red { background: #fff0f0; color: #d92d36; }
 .stat-label { color: var(--muted); font-size: 10px; font-weight: 600; }
 .stat-value { font-size: 25px; font-weight: 800; letter-spacing: -.05em; margin-top: 1px; }
 .stat-hint { color: #a0aaba; font-size: 9px; margin-top: 2px; }
@@ -684,6 +684,7 @@ html[data-theme="dark"] .request-modal .request-field textarea { background: #11
 .route-address-view span { color: var(--muted); font-size: 8px; font-weight: 700; }
 .route-address-view strong { font-size: 9px; line-height: 1.4; overflow-wrap: anywhere; }
 html[data-theme="dark"] .stat-icon.tone-grey { color: #aeb7c1; background: #2b333d; }
+html[data-theme="dark"] .stat-icon.tone-red { color: #ff969c; background: #3b2429; }
 html[data-theme="dark"] .calendar-filters-split > label input { background: #111923; color: var(--text); border-color: var(--border-strong); }
 html[data-theme="dark"] .calendar-capacities .capacity-main { color: #91c8e6; background: #1d3645; }
 html[data-theme="dark"] .calendar-capacities .capacity-reserve { color: #8ed4ab; background: #173b29; }
@@ -2015,3 +2016,11 @@ html[data-theme="dark"] .carriers-table tbody tr:hover { background: rgba(55,111
 
 html[data-theme="dark"] .portal-instruction-link { color: #b2c0cf; border-color: var(--border); background: var(--surface-soft); }
 html[data-theme="dark"] .portal-instruction-link:hover, html[data-theme="dark"] .portal-instruction-link.active { color: #9bc9f7; border-color: #355b7c; background: rgba(50, 112, 164, .18); }
+
+/* ПУЛЬС: интерактивная навигация рабочих модулей */
+.portal-module-item { appearance: none; font-family: inherit; cursor: pointer; }
+.portal-module-item.ready { color: var(--text); border-color: var(--border); background: var(--surface); }
+.portal-module-item.ready:hover { border-color: color-mix(in srgb, var(--blue) 46%, var(--border)); background: color-mix(in srgb, var(--blue) 4%, var(--surface)); }
+.portal-module-item:disabled { cursor: default; opacity: .7; }
+html[data-theme="dark"] .portal-module-item.ready { color: var(--text); border-color: var(--border); background: var(--surface); }
+html[data-theme="dark"] .portal-module-item.ready:hover { border-color: #355b7c; background: rgba(50,112,164,.10); }
