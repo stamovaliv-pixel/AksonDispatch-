@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  AlertCircle, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight,
+  AlertCircle, Ban, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight,
   Clock3, Copy, Download, FileClock, Plus, RefreshCw, Save, Settings2,
-  ShieldCheck, Truck, Users, Warehouse, X
+  ShieldCheck, Snowflake, Truck, Users, Warehouse, X
 } from 'lucide-react'
 import { supabase } from './lib/supabase'
 
@@ -19,6 +19,8 @@ type ShipmentRow = {
   schedule_id: string | null
   scheduled_sequence: number | null
   is_extra: boolean
+  is_refrigerated: boolean
+  is_not_redeemed: boolean
   plan_time: string | null
   trip_number: string | null
   arrival_time: string | null
@@ -58,7 +60,7 @@ const normalizeTime = (value: string | null | undefined) => value ? value.slice(
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'Не удалось выполнить операцию.'
 const moneylessTotal = (row: ShipmentRow) => (Number(row.kdkz) || 0) + (Number(row.im_stock) || 0)
 const fullTotal = (row: ShipmentRow) => moneylessTotal(row) + (Number(row.kdk) || 0) + (Number(row.auto_fill_move) || 0)
-const dispatcherDone = (row: ShipmentRow) => Boolean(row.business_unit_id && (row.is_extra || row.plan_time) && row.trip_number && row.arrival_time && row.gate && row.vehicle_number && row.phone)
+const dispatcherDone = (row: ShipmentRow) => row.is_not_redeemed || Boolean(row.business_unit_id && (row.is_extra || row.plan_time) && row.trip_number && row.arrival_time && row.gate && row.vehicle_number && row.phone)
 const shiftDone = (row: ShipmentRow) => Boolean(row.loading_start && row.loading_end && row.departure_time && row.loader_id && row.kdkz !== null && row.im_stock !== null && row.kdk !== null && row.auto_fill_move !== null)
 
 export default function RcShipmentModule({ page, profile, onNotice, onError }: {
@@ -96,6 +98,7 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
   const [draft, setDraft] = useState<ShipmentRow | null>(null)
   const [extraUnitId, setExtraUnitId] = useState('')
   const [extraPlanTime, setExtraPlanTime] = useState('')
+  const [extraRefrigerated, setExtraRefrigerated] = useState(false)
   const [showExtraForm, setShowExtraForm] = useState(false)
 
   const [loaderName, setLoaderName] = useState('')
@@ -129,7 +132,7 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
   }), [shipments, selectedDate, units])
   const selectedRow = useMemo(() => selectedRows.find((row) => row.id === selectedShipmentId) || null, [selectedRows, selectedShipmentId])
   const dirtyFields = [
-    ...(dispatcherFields ? ['business_unit_id','plan_time','trip_number','arrival_time','gate','vehicle_number','phone'] as (keyof ShipmentRow)[] : []),
+    ...(dispatcherFields ? ['business_unit_id','plan_time','trip_number','arrival_time','gate','vehicle_number','phone','is_not_redeemed'] as (keyof ShipmentRow)[] : []),
     ...(shiftFields ? ['loading_start','loading_end','departure_time','loader_id','kdkz','im_stock','kdk','auto_fill_move'] as (keyof ShipmentRow)[] : [])
   ]
   const draftIsDirty = Boolean(draft && selectedRow && dirtyFields.some((field) => draft[field] !== selectedRow[field]))
@@ -164,7 +167,7 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
     if (!supabase) return
     setLoading(true)
     const { data, error } = await supabase.from('rc_shipments')
-      .select('id,shipment_date,business_unit_id,schedule_id,scheduled_sequence,is_extra,plan_time,trip_number,arrival_time,gate,loading_start,loading_end,departure_time,loader_id,vehicle_number,phone,kdkz,im_stock,total_kdkz_stock,kdk,auto_fill_move,total_quantity,updated_at')
+      .select('id,shipment_date,business_unit_id,schedule_id,scheduled_sequence,is_extra,is_refrigerated,is_not_redeemed,plan_time,trip_number,arrival_time,gate,loading_start,loading_end,departure_time,loader_id,vehicle_number,phone,kdkz,im_stock,total_kdkz_stock,kdk,auto_fill_move,total_quantity,updated_at')
       .gte('shipment_date', rangeStart).lte('shipment_date', rangeEnd)
       .order('shipment_date', { ascending: true }).order('created_at', { ascending: true })
     if (error) onError(`Не удалось загрузить отгрузки: ${error.message}. Убедитесь, что применена миграция 0016.`)
@@ -251,12 +254,13 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
     setGenerating(true)
     const { data, error } = await supabase.from('rc_shipments').insert({
       shipment_date: selectedDate, business_unit_id: extraUnitId, is_extra: true,
-      plan_time: extraPlanTime.trim() || null
+      plan_time: extraPlanTime.trim() || null,
+      is_refrigerated: extraRefrigerated
     }).select('id').single()
     if (error) onError(`Не удалось добавить дополнительный рейс: ${error.message}`)
     else {
       onNotice('Дополнительный рейс добавлен.')
-      setShowExtraForm(false); setExtraUnitId(''); setExtraPlanTime('')
+      setShowExtraForm(false); setExtraUnitId(''); setExtraPlanTime(''); setExtraRefrigerated(false)
       await loadShipments()
       if (data?.id) setSelectedShipmentId(data.id)
     }
@@ -274,6 +278,7 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
       payload.gate = draft.gate?.trim() || null
       payload.vehicle_number = draft.vehicle_number?.trim() || null
       payload.phone = draft.phone?.trim() || null
+      if (!draft.is_extra) payload.is_not_redeemed = draft.is_not_redeemed
     }
     if (shiftFields) {
       payload.loading_start = normalizeTime(draft.loading_start) || null
@@ -416,20 +421,22 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
           const isCurrentMonth = day.getMonth() === month.getMonth()
           const rows = dayRows(date)
           const extras = rows.filter((row) => row.is_extra).length
+          const notRedeemed = rows.filter((row) => row.is_not_redeemed).length
+          const refrigerated = rows.filter((row) => row.is_refrigerated).length
           const complete = rows.filter(dispatcherDone).length
           const isSelected = date === selectedDate
           return <button type="button" key={date} className={`rc-calendar-day ${!isCurrentMonth ? 'outside' : ''} ${isSelected ? 'selected' : ''} ${date === todayMsk() ? 'today' : ''}`} onClick={() => { if (date === selectedDate || !confirmDiscardDraft()) return; if (!isCurrentMonth) setMonth(new Date(day.getFullYear(), day.getMonth(), 1)); setSelectedDate(date); setSelectedShipmentId(null); setShowExtraForm(false) }}>
             <span className="rc-calendar-day-number">{day.getDate()}</span>
-            {rows.length ? <><strong>{rows.length} {rows.length === 1 ? 'рейс' : rows.length < 5 ? 'рейса' : 'рейсов'}</strong><small>{complete}/{rows.length} заполнено</small>{extras > 0 && <em>Доп: {extras}</em>}</> : <small className="rc-calendar-no-plan">Нет плана</small>}
+            {rows.length ? <><strong>{rows.length} {rows.length === 1 ? 'рейс' : rows.length < 5 ? 'рейса' : 'рейсов'}</strong><small>{complete}/{rows.length} заполнено</small>{extras > 0 && <em>Доп: {extras}</em>}{notRedeemed > 0 && <em className="rc-calendar-not-redeemed">Не выкуплен: {notRedeemed}</em>}{refrigerated > 0 && <em className="rc-calendar-refrigerated"><Snowflake size={9}/> {refrigerated}</em>}</> : <small className="rc-calendar-no-plan">Нет плана</small>}
           </button>
         })}</div>
-        <div className="rc-calendar-legend"><span><i className="rc-legend-dot rc-dot-complete"/> Данные диспетчера внесены</span><span><i className="rc-legend-dot rc-dot-extra"/> Дополнительный рейс</span></div>
+        <div className="rc-calendar-legend"><span><i className="rc-legend-dot rc-dot-complete"/> Данные диспетчера внесены</span><span><i className="rc-legend-dot rc-dot-extra"/> Дополнительный рейс</span><span><i className="rc-legend-dot rc-dot-not-redeemed"/> Не выкуплен</span><span><Snowflake size={10}/> Рефрижератор</span></div>
       </section>
 
       <section className="rc-selected-day-panel">
         <div className="surface-card rc-day-summary"><div className="rc-day-title"><div><span className="rc-eyebrow">ВЫБРАННАЯ ДАТА</span><h3>{dateLong(selectedDate)}</h3></div><span className="rc-day-total">{dayRowsTotal} <small>рейсов</small></span></div>
-          <div className="rc-day-actions">{canCreate && <button className="button button-secondary" onClick={() => void generatePlan()} disabled={generating}><CalendarDays size={14}/>{generating ? 'Формируем…' : 'Сформировать план'}</button>}{canCreate && <button className="button button-primary" onClick={() => setShowExtraForm((v) => !v)}><Plus size={14}/> Добавить «Доп»</button>}</div>
-          {showExtraForm && <div className="rc-extra-form"><label>Бизнес-единица<select value={extraUnitId} onChange={(e) => setExtraUnitId(e.target.value)}><option value="">Выберите БЕ</option>{units.map((unit) => <option key={unit.id} value={unit.id}>{unit.code} · {unit.name}</option>)}</select></label><label>Плановое время / условие<input value={extraPlanTime} onChange={(e) => setExtraPlanTime(e.target.value)} placeholder="Например, к 19:00" maxLength={80}/></label><button className="button button-primary" onClick={() => void addExtra()} disabled={generating || !extraUnitId}>Создать рейс</button><button className="button button-secondary" onClick={() => setShowExtraForm(false)}>Отмена</button></div>}
+          <div className="rc-day-actions">{canCreate && <button className="button button-secondary" onClick={() => void generatePlan()} disabled={generating}><CalendarDays size={14}/>{generating ? 'Формируем…' : 'Сформировать план'}</button>}{canCreate && <button className="button button-primary" onClick={() => { if (showExtraForm) setExtraRefrigerated(false); setShowExtraForm((v) => !v) }}><Plus size={14}/> Добавить «Доп»</button>}</div>
+          {showExtraForm && <div className="rc-extra-form"><label>Бизнес-единица<select value={extraUnitId} onChange={(e) => setExtraUnitId(e.target.value)}><option value="">Выберите БЕ</option>{units.map((unit) => <option key={unit.id} value={unit.id}>{unit.code} · {unit.name}</option>)}</select></label><label>Плановое время / условие<input value={extraPlanTime} onChange={(e) => setExtraPlanTime(e.target.value)} placeholder="Например, к 19:00" maxLength={80}/></label><label className={`rc-refrigerated-toggle ${extraRefrigerated ? 'is-active' : ''}`} title="Рефрижератор" aria-label="Рефрижератор"><input type="checkbox" checked={extraRefrigerated} onChange={(e) => setExtraRefrigerated(e.target.checked)}/><Snowflake size={17}/></label><button className="button button-primary" onClick={() => void addExtra()} disabled={generating || !extraUnitId}>Создать рейс</button><button className="button button-secondary" onClick={() => { setShowExtraForm(false); setExtraRefrigerated(false) }}>Отмена</button></div>}
           <div className="rc-day-kpis"><div><span>Заполнено диспетчером</span><strong>{selectedRows.filter(dispatcherDone).length}/{dayRowsTotal}</strong></div><div><span>Заполнено старшим смены</span><strong>{selectedRows.filter(shiftDone).length}/{dayRowsTotal}</strong></div><div><span>Доп</span><strong>{selectedRows.filter((row) => row.is_extra).length}</strong></div></div>
         </div>
 
@@ -440,7 +447,7 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
             const active = row.id === selectedShipmentId
             return <button type="button" key={row.id} className={`rc-shipment-record ${active ? 'active' : ''}`} onClick={() => { if (row.id !== selectedShipmentId && confirmDiscardDraft()) setSelectedShipmentId(row.id) }}>
               <span className="rc-record-status"><i className={dispatcherDone(row) ? 'complete' : 'incomplete'}/></span>
-              <span className="rc-record-main"><strong>{unit?.name || 'Бизнес-единица'} {row.is_extra && <em>Доп</em>}</strong><small>{row.trip_number ? `Рейс ${row.trip_number}` : 'Номер рейса не указан'}{row.plan_time ? ` · ${row.plan_time}` : ''}</small></span>
+              <span className="rc-record-main"><strong>{unit?.name || 'Бизнес-единица'} {row.is_extra && <em>Доп</em>} {row.is_refrigerated && <span className="rc-refrigerated-badge" title="Рефрижератор" aria-label="Рефрижератор"><Snowflake size={11}/></span>} {row.is_not_redeemed && <em className="rc-not-redeemed-pill">Не выкуплен</em>}</strong><small>{row.is_not_redeemed ? 'Машину не ожидаем' : `${row.trip_number ? `Рейс ${row.trip_number}` : 'Номер рейса не указан'}${row.plan_time ? ` · ${row.plan_time}` : ''}`}</small></span>
               <span className="rc-record-time">{normalizeTime(row.arrival_time) || '—'}</span>
               <span className="rc-record-total">{fullTotal(row)}</span>
             </button>
@@ -448,8 +455,10 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
         </div>
 
         {draft && <section className="surface-card rc-shipment-editor">
-          <div className="rc-editor-head"><div><span className="rc-eyebrow">КАРТОЧКА РЕЙСА</span><h3>{units.find((unit) => unit.id === draft.business_unit_id)?.name || 'Рейс'} {draft.is_extra && <em className="rc-extra-pill">Доп</em>}</h3><p>{draft.trip_number ? `№ ${draft.trip_number}` : 'Номер рейса не указан'} · {dateShort(draft.shipment_date)}</p></div><span className="rc-total-badge">Итого: {fullTotal(draft)}</span></div>
+          <div className="rc-editor-head"><div><span className="rc-eyebrow">КАРТОЧКА РЕЙСА</span><h3>{units.find((unit) => unit.id === draft.business_unit_id)?.name || 'Рейс'} {draft.is_extra && <em className="rc-extra-pill">Доп</em>} {draft.is_refrigerated && <span className="rc-refrigerated-badge" title="Рефрижератор" aria-label="Рефрижератор"><Snowflake size={12}/></span>} {draft.is_not_redeemed && <em className="rc-not-redeemed-pill">Не выкуплен</em>}</h3><p>{draft.trip_number ? `№ ${draft.trip_number}` : 'Номер рейса не указан'} · {dateShort(draft.shipment_date)}</p></div><span className="rc-total-badge">Итого: {fullTotal(draft)}</span></div>
           <div className="rc-editor-section"><div className="rc-editor-section-title"><span>01</span><strong>Данные диспетчера</strong><small>{dispatcherFields ? 'Редактирование доступно' : 'Только просмотр'}</small></div>
+            {!draft.is_extra && dispatcherFields && <label className={`rc-not-redeemed-toggle ${draft.is_not_redeemed ? 'is-active' : ''}`}><input type="checkbox" checked={draft.is_not_redeemed} onChange={(e) => updateDraft('is_not_redeemed', e.target.checked)}/><Ban size={14}/><span>Не выкуплен — машину не ожидаем</span></label>}
+            {!draft.is_extra && !dispatcherFields && draft.is_not_redeemed && <div className="rc-not-redeemed-readonly"><Ban size={14}/> Не выкуплен — машину не ожидаем</div>}
             <div className="rc-editor-grid">
               <label className="rc-field rc-field-wide">Бизнес-единица (A)<select value={draft.business_unit_id} disabled={!dispatcherFields} onChange={(e) => updateDraft('business_unit_id', e.target.value)}>{units.map((unit) => <option key={unit.id} value={unit.id}>{unit.code} · {unit.name}</option>)}</select></label>
               <label className="rc-field">Плановое время / условие (B)<input value={draft.plan_time || ''} disabled={!dispatcherFields} onChange={(e) => updateDraft('plan_time', e.target.value)} placeholder="к 19:00" maxLength={80}/></label>

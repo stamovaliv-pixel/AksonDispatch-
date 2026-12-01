@@ -444,7 +444,6 @@ function App() {
       .select('id,event_date,trip_number,route,carrier_id,carrier,amount,amount_20_percent')
       .eq('responsible_party', 'Перевозчик')
       .eq('flag_20_percent', true)
-      .not('carrier_id', 'is', null)
       .gte('event_date', carrierPenaltyFrom)
       .lte('event_date', carrierPenaltyTo)
       .order('event_date', { ascending: true })
@@ -1533,12 +1532,16 @@ function CarriersView({ carriers, loading, draft, setDraft, onSave, saving, canM
   const grouped = useMemo(() => {
     const map = new Map<string, { carrierId: string; name: string; count: number; tripAmount: number; fineAmount: number }>()
     penaltyRows.forEach((row) => {
-      const id = row.carrier_id || `legacy:${row.carrier || 'unknown'}`
-      const current = map.get(id) || { carrierId: id, name: carrierName(row.carrier_id, row.carrier), count: 0, tripAmount: 0, fineAmount: 0 }
+      // Older events may contain the carrier name in the legacy text field but
+      // have no carrier_id. Match by normalized name before creating a fallback group.
+      const normalizedName = (row.carrier || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('ru-RU')
+      const matchedCarrier = row.carrier_id ? null : carriers.find((item) => item.name.trim().replace(/\s+/g, ' ').toLocaleLowerCase('ru-RU') === normalizedName)
+      const resolvedId = row.carrier_id || matchedCarrier?.id || `legacy:${normalizedName || 'unknown'}`
+      const current = map.get(resolvedId) || { carrierId: resolvedId, name: carrierName(row.carrier_id || matchedCarrier?.id || null, row.carrier), count: 0, tripAmount: 0, fineAmount: 0 }
       current.count += 1
       current.tripAmount += Number(row.amount) || 0
       current.fineAmount += Number(row.amount_20_percent) || 0
-      map.set(id, current)
+      map.set(resolvedId, current)
     })
     return [...map.values()].sort((a, b) => b.fineAmount - a.fineAmount || a.name.localeCompare(b.name, 'ru'))
   }, [penaltyRows, carriers])
