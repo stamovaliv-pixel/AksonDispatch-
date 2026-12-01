@@ -1,4 +1,7 @@
-export type Role = 'customer' | 'dispatcher' | 'utz' | 'admin'
+/** Legacy operational roles stored in profiles.role and used by existing request workflows. */
+export type OperationalRole = 'customer' | 'dispatcher' | 'utz' | 'admin'
+/** General portal roles also include the read-only Security observer role. */
+export type Role = OperationalRole | 'security'
 export type PortalRole = Role | 'super_admin' | 'technician' | 'be'
 export type DispatcherPosition = 'Диспетчер' | 'Руководитель РЦ' | 'Старший смены РЦ'
 export type RequestStatus = 'created' | 'search' | 'confirmed' | 'completed' | 'cancelled'
@@ -8,7 +11,7 @@ export interface Profile {
   id: string
   username: string
   /** Operational role retained for the existing transport-request permissions. */
-  role: Role
+  role: OperationalRole
   /** Portal role controls which modules are visible to the user. */
   portal_role?: PortalRole | null
   /** Distinguishes the three matrix positions that share the dispatcher operational role. */

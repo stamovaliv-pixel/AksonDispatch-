@@ -10,7 +10,7 @@ import {
 import { supabase, supabaseConfigured } from './lib/supabase'
 import RcShipmentModule from './RcShipmentModule'
 import './rc-shipment.css'
-import type { BusinessUnit, CargoLine, DispatcherPosition, PortalRole, Profile, RequestStatus, Role, TransportRequest } from './types'
+import type { BusinessUnit, CargoLine, DispatcherPosition, OperationalRole, PortalRole, Profile, RequestStatus, TransportRequest } from './types'
 
 type View = 'portal-home' | 'overview' | 'calendar' | 'requests' | 'stats-journal' | 'carriers' | 'reports' | 'users' | 'directory' | 'settings' | 'history' | 'instructions' | 'rc-shipment' | 'rc-shipment-references' | 'rc-shipment-schedules'
 type RequestListFilter = 'all' | 'active' | RequestStatus
@@ -21,7 +21,7 @@ type RequestDraft = {
 }
 type UnitDraft = { id?: string | null; code: string; name: string; kind: 'BE' | 'RC'; address: string }
 type AuditRecord = { id: number; actor_id: string | null; action: string; entity_type: string; entity_id: string | null; details: Record<string, any>; created_at: string; actor_username?: string | null }
-type RoleLimitValues = Record<Role, string>
+type RoleLimitValues = Record<OperationalRole, string>
 type UserDraft = { username: string; password: string; role: PortalRole; position_title: DispatcherPosition | ''; business_unit_id: string; default_from_id: string }
 type UserEditDraft = UserDraft & { is_active: boolean }
 type SlotOccupancy = { transport_date: string; slot_number: number; slot_type: 'main' | 'reserve' }
@@ -269,7 +269,7 @@ function App() {
         let savedView: View | null = null
         try { savedView = sessionStorage.getItem('akson-transport-active-view') as View | null } catch { /* storage may be disabled */ }
         const portalRole = portalRoleOf(normalizedProfile)
-        const allowedViews: Record<Role, View[]> = {
+        const allowedViews: Record<OperationalRole, View[]> = {
           customer: ['calendar', 'requests', 'instructions'],
           utz: ['calendar', 'requests', 'instructions'],
           dispatcher: ['overview', 'calendar', 'requests', 'stats-journal', 'reports', 'history', 'instructions'],
@@ -647,7 +647,7 @@ function App() {
     }
     if (limitsResult.error) { setError(`Лимиты заявок: ${limitsResult.error.message}. Примените миграцию 0003_admin_controls_audit.sql.`); return }
     const next: RoleLimitValues = { customer: '30', dispatcher: '30', utz: '30', admin: '30' }
-    ;(limitsResult.data || []).forEach((row: any) => { if (row.role in next) next[row.role as Role] = String(row.max_requests_per_month) })
+    ;(limitsResult.data || []).forEach((row: any) => { if (row.role in next) next[row.role as OperationalRole] = String(row.max_requests_per_month) })
     setRoleLimits(next)
   }
 
@@ -723,7 +723,7 @@ function App() {
     event.preventDefault()
     if (!supabase || profile?.role !== 'admin') return
     const advance = Number(bookingAdvanceDays)
-    const limits = Object.fromEntries(Object.entries(roleLimits).map(([role, value]) => [role, Number(value)])) as Record<Role, number>
+    const limits = Object.fromEntries(Object.entries(roleLimits).map(([role, value]) => [role, Number(value)])) as Record<OperationalRole, number>
     const reserveLimit = Number(reserveSlotLimit)
     if (!Number.isInteger(advance) || advance < 0 || advance > 365) { setError('Срок предварительной записи должен быть от 0 до 365 дней.'); return }
     if (!Number.isInteger(reserveLimit) || reserveLimit < 0 || reserveLimit > 20) { setError('Количество резервных слотов должно быть от 0 до 20.'); return }
@@ -1237,7 +1237,7 @@ function App() {
   </div>
 }
 
-const instructionContent: Record<Role, { title: string; intro: string; sections: { heading: string; points: string[] }[] }> = {
+const instructionContent: Record<OperationalRole, { title: string; intro: string; sections: { heading: string; points: string[] }[] }> = {
   customer: {
     title: 'Инструкция заказчика',
     intro: 'Создание и контроль собственных транспортных заявок.',
@@ -1286,8 +1286,8 @@ const instructionContent: Record<Role, { title: string; intro: string; sections:
   }
 }
 
-function InstructionsView({ role }: { role: Role }) {
-  const roles: Role[] = role === 'admin' ? ['customer', 'dispatcher', 'utz', 'admin'] : [role]
+function InstructionsView({ role }: { role: OperationalRole }) {
+  const roles: OperationalRole[] = role === 'admin' ? ['customer', 'dispatcher', 'utz', 'admin'] : [role]
   return <div className="instructions-page">
     {roles.map((item) => {
       const guide = instructionContent[item]
@@ -1896,7 +1896,7 @@ function SettingsView({ bookingAdvanceDays, setBookingAdvanceDays, reserveSlotLi
   setRoleLimits: (v: RoleLimitValues) => void; onSubmit: (e: FormEvent) => void; saving: boolean;
   templateName: string | null; templateUploading: boolean; onTemplateUpload: (e: ChangeEvent<HTMLInputElement>) => void; onDownloadTemplate: () => void
 }) {
-  const roles: Role[] = ['customer', 'dispatcher', 'utz', 'admin']
+  const roles: OperationalRole[] = ['customer', 'dispatcher', 'utz', 'admin']
   return <div className="settings-page">
     <form onSubmit={onSubmit} className="settings-layout">
       <section className="surface-card settings-card"><div className="card-heading"><div><h3>Лимиты заявок по ролям</h3><p>Максимум активных заявок одного пользователя за календарный месяц перевозки. Отменённые не учитываются; при создании администратором применяется лимит выбранного заказчика.</p></div><div className="directory-icon be"><SlidersHorizontal size={18}/></div></div>
