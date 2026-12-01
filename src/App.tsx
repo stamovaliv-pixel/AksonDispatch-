@@ -1,8 +1,8 @@
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Activity, AlertCircle, AlertTriangle, ArrowRight, ArrowUpRight,
+  Activity, AlertCircle, AlertTriangle, ArrowRight, ArrowUpRight, Boxes,
   Building2, CalendarDays, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight,
-  CircleHelp, FileSpreadsheet, Filter, LayoutDashboard, LogOut, Menu, Moon,
+  CircleHelp, FileSpreadsheet, Filter, LayoutDashboard, LogOut, Menu, Moon, Route,
   Package, Plus, RefreshCw, Search, Settings2, ShieldCheck, Sun, Truck, Users,
   Warehouse, X, Pencil, Ban, Eye, Layers3, History as HistoryIcon, Save,
   SlidersHorizontal, Clock3, Upload, Download, FileText, MapPin, CalendarClock, Copy, BookOpen, Bell, Trash2, PieChart, Fuel
@@ -84,8 +84,8 @@ const roleNames: Record<PortalRole, string> = {
 // Distribution Center workspace; `warehouse-logistics` is presented as Business Unit.
 type PortalModuleKey = 'requests' | 'client-delivery' | 'warehouse-logistics' | 'rc-shipment'
 const portalModules: { key: PortalModuleKey; label: string; icon: typeof FileSpreadsheet; status?: string; detail?: string }[] = [
-  { key: 'requests', label: 'Транспортная логистика', icon: FileSpreadsheet, detail: 'Заявки, статистика и перевозчики' },
-  { key: 'rc-shipment', label: 'Распределительный центр', icon: Warehouse, detail: 'Отгрузка, справочники и графики машин' },
+  { key: 'requests', label: 'Транспортная логистика', icon: Route, detail: 'Заявки, статистика и перевозчики' },
+  { key: 'rc-shipment', label: 'Распределительный центр', icon: Boxes, detail: 'Отгрузка, справочники и графики машин' },
   { key: 'warehouse-logistics', label: 'Бизнес единица', icon: Building2, detail: 'Лимит ГСМ и справочник топливных карт' },
   { key: 'client-delivery', label: 'Клиентская доставка', icon: Truck, status: 'Следующий этап' }
 ]
@@ -1242,7 +1242,7 @@ function App() {
           const detail = module.detail || module.status
           const canOpen = requestsLive || rcLive || fuelLive
           return <button type="button" key={module.key} className={`portal-module-item ${selected ? 'active' : canOpen ? 'ready' : 'pending'}`} aria-current={selected ? 'page' : undefined} title={detail || module.label} disabled={!canOpen} onClick={() => { if (module.key === 'rc-shipment') setView('rc-shipment'); else if (module.key === 'requests' && !isPortalOnly) setView('overview'); else if (module.key === 'warehouse-logistics' && fuelLive) setView('fuel-limits'); setSidebarOpen(false); setError(''); setNotice('') }}>
-            <Icon size={16} /><span>{module.label}</span>
+            <Icon size={18} strokeWidth={2.1} aria-hidden="true" /><span>{module.label}</span>
           </button>
         })}
       </div>
