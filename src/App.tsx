@@ -1038,9 +1038,28 @@ function App() {
       }
     })
     setSaving(false)
-    if (invokeError) { setError(`Не удалось изменить пользователя. Проверьте развёртывание Edge Function admin-update-user. ${invokeError.message}`); return }
+    if (invokeError) {
+      let detail = invokeError.message
+      const context = (invokeError as unknown as { context?: Response }).context
+      if (context && typeof context.clone === 'function') {
+        try {
+          const payload = await context.clone().json() as { error?: unknown; message?: unknown; details?: unknown }
+          const parts = [payload.error, payload.message, payload.details].filter((value) => typeof value === 'string' && value.trim()) as string[]
+          if (parts.length) detail = [...new Set(parts)].join(' — ')
+        } catch {
+          try {
+            const responseText = await context.clone().text()
+            if (responseText.trim()) detail = responseText.trim().slice(0, 700)
+          } catch { /* Keep the original FunctionsHttpError message. */ }
+        }
+      }
+      setError(`Не удалось изменить пользователя через admin-update-user: ${detail}`)
+      return
+    }
     if (data?.error) { setError(String(data.error)); return }
-    setNotice(`Профиль пользователя ${userEditDraft.username.trim()} обновлён.`)
+    setNotice(data?.warning
+      ? `Профиль пользователя ${userEditDraft.username.trim()} обновлён. Внимание: ${String(data.warning)}`
+      : `Профиль пользователя ${userEditDraft.username.trim()} обновлён.`)
     if (editingPerson.id === profile?.id) {
       setProfile((current) => current ? { ...current, username: userEditDraft.username.trim() } : current)
     }
@@ -1827,7 +1846,7 @@ function UsersView({ people, units, currentUserId, formOpen, setFormOpen, draft,
       <form className="admin-form-grid" onSubmit={onSubmit}>
         <label>Логин<input value={draft.username} onChange={(e) => setDraft({ ...draft, username: e.target.value })} pattern="[A-Za-z0-9_-]{3,40}" minLength={3} maxLength={40} placeholder="IVANOV01" required/><small>3–40 символов: латиница, цифры, дефис, подчёркивание</small></label>
         <label>Пароль<input type="password" value={draft.password} onChange={(e) => setDraft({ ...draft, password: e.target.value })} minLength={12} maxLength={128} placeholder="Не менее 12 символов" required/><small>Пароль не показывается повторно после создания</small></label>
-        <label>Роль<select value={draft.role} onChange={(e) => { const role = e.target.value as PortalRole; setDraft({ ...draft, role, position_title: role === 'dispatcher' ? (draft.position_title || 'Диспетчер') : '', business_unit_id: role === 'customer' || role === 'be' ? draft.business_unit_id : '' }) }}>{roleOptions.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+        <label>Роль<select value={draft.role} onChange={(e) => { const role = e.target.value as PortalRole; setDraft({ ...draft, role, position_title: role === 'dispatcher' ? (draft.position_title || 'Диспетчер') : '', business_unit_id: role === 'customer' || role === 'be' ? draft.business_unit_id : '', default_from_id: role === 'customer' || role === 'dispatcher' ? draft.default_from_id : '' }) }}>{roleOptions.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
         {draft.role === 'dispatcher' && <label>Должность<select value={draft.position_title || 'Диспетчер'} onChange={(e) => setDraft({ ...draft, position_title: e.target.value as DispatcherPosition })}>{dispatcherPositions.map((position) => <option key={position} value={position}>{position}</option>)}</select><small>Системная роль остаётся «Диспетчер»; должность уточняет позицию в РЦ.</small></label>}
         <label>{draft.role === 'customer' ? 'Бизнес-единица (необязательно)' : 'Бизнес-единица'}<select value={draft.business_unit_id} required={isBusinessRole} onChange={(e) => setDraft({ ...draft, business_unit_id: e.target.value })}><option value="">Не назначена</option>{units.filter((u) => u.kind === 'BE' && u.is_active).map((u) => <option value={u.id} key={u.id}>{u.code} — {u.name}</option>)}</select>{isBusinessRole && <small>Для роли БЕ назначение конкретной бизнес-единицы обязательно.</small>}</label>
         {(draft.role === 'customer' || draft.role === 'dispatcher') && <label>БЕ по умолчанию (откуда)<select value={draft.default_from_id} onChange={(e) => setDraft({ ...draft, default_from_id: e.target.value })}><option value="">Не задана</option>{units.filter((u) => u.kind === 'BE' && u.is_active).map((u) => <option value={u.id} key={u.id}>{u.code} — {u.name}</option>)}</select></label>}
@@ -1866,7 +1885,7 @@ function UserEditModal({ person, units, draft, setDraft, onSubmit, onClose, savi
       <div className="modal-body"><div className="admin-form-grid user-edit-grid">
         <label>Логин<input value={draft.username} onChange={(e) => setDraft({ ...draft, username: e.target.value })} pattern="[A-Za-z0-9_-]{3,40}" minLength={3} maxLength={40} required/><small>При смене логина обновится и имя для входа.</small></label>
         <label>Новый пароль<input type="password" value={draft.password} onChange={(e) => setDraft({ ...draft, password: e.target.value })} minLength={12} maxLength={128} placeholder="Оставьте пустым без изменений"/><small>Не менее 12 символов; необязательно.</small></label>
-        <label>Роль<select value={draft.role} disabled={isSelf} onChange={(e) => { const role = e.target.value as PortalRole; setDraft({ ...draft, role, position_title: role === 'dispatcher' ? (draft.position_title || 'Диспетчер') : '', business_unit_id: role === 'customer' || role === 'be' ? draft.business_unit_id : '' }) }}>{roleOptions.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+        <label>Роль<select value={draft.role} disabled={isSelf} onChange={(e) => { const role = e.target.value as PortalRole; setDraft({ ...draft, role, position_title: role === 'dispatcher' ? (draft.position_title || 'Диспетчер') : '', business_unit_id: role === 'customer' || role === 'be' ? draft.business_unit_id : '', default_from_id: role === 'customer' || role === 'dispatcher' ? draft.default_from_id : '' }) }}>{roleOptions.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
         {draft.role === 'dispatcher' && <label>Должность<select value={draft.position_title || 'Диспетчер'} onChange={(e) => setDraft({ ...draft, position_title: e.target.value as DispatcherPosition })}>{dispatcherPositions.map((position) => <option key={position} value={position}>{position}</option>)}</select></label>}
         <label>{draft.role === 'customer' ? 'Бизнес-единица (необязательно)' : 'Бизнес-единица'}<select value={draft.business_unit_id} required={businessRole} onChange={(e) => setDraft({ ...draft, business_unit_id: e.target.value })}><option value="">Не назначена</option>{beUnits.map((u) => <option value={u.id} key={u.id}>{u.code} — {u.name}</option>)}</select>{businessRole && <small>Для роли БЕ назначение обязательно.</small>}</label>
         {(draft.role === 'customer' || draft.role === 'dispatcher') && <label>БЕ по умолчанию (откуда)<select value={draft.default_from_id} onChange={(e) => setDraft({ ...draft, default_from_id: e.target.value })}><option value="">Не задана</option>{beUnits.map((u) => <option value={u.id} key={u.id}>{u.code} — {u.name}</option>)}</select></label>}

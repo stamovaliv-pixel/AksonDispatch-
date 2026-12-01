@@ -10,20 +10,21 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
   headers: { ...cors, 'Content-Type': 'application/json' }
 })
 
-type PortalRole = 'super_admin' | 'admin' | 'technician' | 'utz' | 'dispatcher' | 'be' | 'customer'
+type PortalRole = 'super_admin' | 'admin' | 'technician' | 'utz' | 'dispatcher' | 'be' | 'customer' | 'security'
 type LegacyRole = 'customer' | 'dispatcher' | 'utz' | 'admin'
 type DispatcherPosition = 'Диспетчер' | 'Руководитель РЦ' | 'Старший смены РЦ'
-const portalRoles: PortalRole[] = ['super_admin', 'admin', 'technician', 'utz', 'dispatcher', 'be', 'customer']
+const portalRoles: PortalRole[] = ['super_admin', 'admin', 'technician', 'utz', 'dispatcher', 'be', 'customer', 'security']
 const positions: DispatcherPosition[] = ['Диспетчер', 'Руководитель РЦ', 'Старший смены РЦ']
 const legacyRoleFor = (role: PortalRole): LegacyRole => {
   if (role === 'super_admin' || role === 'admin') return 'admin'
-  if (role === 'technician' || role === 'be') return 'customer'
+  if (role === 'technician' || role === 'be' || role === 'security') return 'customer'
   if (role === 'utz') return 'utz'
   if (role === 'dispatcher') return 'dispatcher'
   return 'customer'
 }
 
 Deno.serve(async (req) => {
+  try {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405)
 
@@ -45,14 +46,19 @@ Deno.serve(async (req) => {
   const { data: actor, error: actorError } = await admin.from('profiles')
     .select('role,portal_role,is_active').eq('id', actorId).single()
   const actorRole = String(actor?.portal_role || actor?.role || '')
-  if (actorError || !actor?.is_active || !['admin', 'super_admin'].includes(actorRole)) return json({ error: 'Forbidden' }, 403)
+  if (actorError) return json({ error: 'Не удалось проверить права администратора.', details: actorError.message }, 500)
+  if (!actor?.is_active || !['admin', 'super_admin'].includes(actorRole)) return json({ error: 'Недостаточно прав: изменение пользователей доступно только администратору и суперадминистратору.' }, 403)
   const actorIsSuperAdmin = actorRole === 'super_admin'
 
   const userId = String(body.user_id || '')
   const username = String(body.username || '').trim()
-  const requestedRole = String(body.portal_role || body.role || '') as PortalRole
-  const businessUnitId = typeof body.business_unit_id === 'string' && body.business_unit_id ? body.business_unit_id : null
-  const defaultFromId = typeof body.default_from_id === 'string' && body.default_from_id ? body.default_from_id : null
+  const requestedRole = String(body.portal_role || body.role || '').trim() as PortalRole
+  // Hidden UI fields can retain old values after changing a user's role.
+  // Only keep assignments that are meaningful for the selected portal role.
+  const rawBusinessUnitId = typeof body.business_unit_id === 'string' && body.business_unit_id ? body.business_unit_id : null
+  const rawDefaultFromId = typeof body.default_from_id === 'string' && body.default_from_id ? body.default_from_id : null
+  const businessUnitId = ['customer', 'be'].includes(requestedRole) ? rawBusinessUnitId : null
+  const defaultFromId = ['customer', 'dispatcher'].includes(requestedRole) ? rawDefaultFromId : null
   const password = typeof body.password === 'string' ? body.password : ''
   const positionValue = body.position_title == null ? '' : String(body.position_title)
   if (body.is_active !== undefined && typeof body.is_active !== 'boolean') return json({ error: 'Поле is_active должно иметь логическое значение.' }, 400)
@@ -67,7 +73,8 @@ Deno.serve(async (req) => {
   const { data: oldProfile, error: profileReadError } = await admin.from('profiles')
     .select('id,username,role,portal_role,position_title,business_unit_id,default_from_id,is_active')
     .eq('id', userId).single()
-  if (profileReadError || !oldProfile) return json({ error: 'Пользователь не найден.' }, 404)
+  if (profileReadError) return json({ error: 'Не удалось прочитать профиль пользователя.', details: profileReadError.message }, 500)
+  if (!oldProfile) return json({ error: 'Пользователь не найден.' }, 404)
   const oldPortalRole = String(oldProfile.portal_role || oldProfile.role)
   if (oldPortalRole === 'super_admin' && !actorIsSuperAdmin) return json({ error: 'Управлять учётной записью суперадминистратора может только суперадминистратор.' }, 403)
   if (userId === actorId && (requestedRole !== oldPortalRole || isActive === false)) {
@@ -75,8 +82,11 @@ Deno.serve(async (req) => {
   }
   if (!actorIsSuperAdmin && requestedRole === 'super_admin') return json({ error: 'Назначить суперадминистратора может только суперадминистратор.' }, 403)
 
+  const oldPosition = positions.includes(oldProfile.position_title as DispatcherPosition)
+    ? oldProfile.position_title as DispatcherPosition
+    : 'Диспетчер'
   const positionTitle: DispatcherPosition | null = requestedRole === 'dispatcher'
-    ? (positions.includes(positionValue as DispatcherPosition) ? positionValue as DispatcherPosition : (oldProfile.position_title as DispatcherPosition | null) || 'Диспетчер')
+    ? (positions.includes(positionValue as DispatcherPosition) ? positionValue as DispatcherPosition : oldPosition)
     : null
   if (requestedRole !== 'dispatcher' && positionValue) return json({ error: 'Должность может быть указана только для роли «Диспетчер».' }, 400)
 
@@ -161,7 +171,15 @@ Deno.serve(async (req) => {
       }
     }
   })
-  if (auditError) return json({ error: `Профиль обновлён, но не удалось записать событие аудита: ${auditError.message}` }, 500)
-
-  return json({ id: userId, username, role: legacyRole, portal_role: requestedRole, position_title: positionTitle, is_active: isActive === undefined ? oldProfile.is_active : isActive })
+  const response: Record<string, unknown> = { id: userId, username, role: legacyRole, portal_role: requestedRole, position_title: positionTitle, is_active: isActive === undefined ? oldProfile.is_active : isActive }
+  if (auditError) {
+    console.error('admin-update-user: profile saved but audit entry failed:', auditError.message)
+    response.warning = `Профиль сохранён, но запись в журнал аудита не добавлена: ${auditError.message}`
+  }
+  return json(response)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    console.error('admin-update-user failed:', message)
+    return json({ error: 'Внутренняя ошибка admin-update-user.', details: message }, 500)
+  }
 })
