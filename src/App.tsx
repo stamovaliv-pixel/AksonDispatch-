@@ -68,7 +68,7 @@ type StatisticsIssueDraft = {
   flag_20_percent: boolean
   comment: string
 }
-const emptyStatisticsIssueDraft = (): StatisticsIssueDraft => ({ event_type: 'disruption', trip_number: '', route: '', responsible_party: 'Перевозчик', carrier: '', amount: '', flag_20_percent: false, comment: '' })
+const emptyStatisticsIssueDraft = (): StatisticsIssueDraft => ({ event_type: 'disruption', trip_number: '', route: '', responsible_party: 'Перевозчик', carrier: '', amount: '', flag_20_percent: true, comment: '' })
 const VAPID_PUBLIC_KEY = (import.meta.env.VITE_VAPID_PUBLIC_KEY || '') as string
 const base64UrlToBytes = (value: string) => { const padded = value + '='.repeat((4 - value.length % 4) % 4); const base64 = padded.replace(/-/g, '+').replace(/_/g, '/'); const raw = window.atob(base64); return Uint8Array.from(raw, (char) => char.charCodeAt(0)) }
 
