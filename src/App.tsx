@@ -24,6 +24,7 @@ type AuditRecord = { id: number; actor_id: string | null; action: string; entity
 type RoleLimitValues = Record<OperationalRole, string>
 type UserDraft = { username: string; password: string; role: PortalRole; position_title: DispatcherPosition | ''; business_unit_id: string; default_from_id: string }
 type UserEditDraft = UserDraft & { is_active: boolean }
+const isValidPortalUsername = (value: string) => /^[A-Za-z0-9_-]{3,40}$/.test(value)
 type SlotOccupancy = { transport_date: string; slot_number: number; slot_type: 'main' | 'reserve' }
 type CalendarSlot = { transport_date: string; slot_number: number; slot_type: 'main' | 'reserve'; status: RequestStatus; from_be_code: string }
 type ReportRow = { section: 'summary' | 'customer' | 'from' | 'to' | 'cargo' | 'closing_speed' | 'status'; label: string; request_count: number; average_close_days: number | null; closed_count: number; open_count: number }
@@ -1001,17 +1002,35 @@ function App() {
   async function createUser(event: FormEvent) {
     event.preventDefault()
     if (!supabase) return
+    const username = userDraft.username.trim()
+    if (!isValidPortalUsername(username)) { setError('Логин должен содержать 3–40 символов: латинские буквы, цифры, дефис или подчёркивание.'); return }
+    if (userDraft.password.length < 12 || userDraft.password.length > 128) { setError('Пароль должен содержать от 12 до 128 символов.'); return }
     setSaving(true); setError('')
     const { data, error: invokeError } = await supabase.functions.invoke('admin-create-user', {
       body: {
-        username: userDraft.username.trim(), password: userDraft.password, portal_role: userDraft.role, position_title: userDraft.position_title || null,
+        username, password: userDraft.password, portal_role: userDraft.role, position_title: userDraft.position_title || null,
         business_unit_id: userDraft.business_unit_id || null, default_from_id: userDraft.default_from_id || null
       }
     })
     setSaving(false)
-    if (invokeError) { setError(`Не удалось создать пользователя. Проверьте, что Edge Function admin-create-user развёрнута. ${invokeError.message}`); return }
+    if (invokeError) {
+      let detail = invokeError.message
+      const context = (invokeError as unknown as { context?: Response }).context
+      if (context && typeof context.clone === 'function') {
+        try {
+          const payload = await context.clone().json() as { error?: unknown; message?: unknown; details?: unknown; code?: unknown; stage?: unknown }
+          const parts = [payload.error, payload.message, payload.details, payload.code ? `Код: ${String(payload.code)}` : null, payload.stage ? `Этап: ${String(payload.stage)}` : null]
+            .filter((value) => typeof value === 'string' && value.trim()) as string[]
+          if (parts.length) detail = [...new Set(parts)].join(' — ')
+        } catch {
+          try { const responseText = await context.clone().text(); if (responseText.trim()) detail = responseText.trim().slice(0, 700) } catch { /* Keep original function error. */ }
+        }
+      }
+      setError(`Не удалось создать пользователя через admin-create-user: ${detail}`)
+      return
+    }
     if (data?.error) { setError(String(data.error)); return }
-    setNotice(`Пользователь ${userDraft.username.trim()} создан.`)
+    setNotice(`Пользователь ${username} создан.`)
     setUserDraft({ username: '', password: '', role: 'customer', position_title: '', business_unit_id: '', default_from_id: '' })
     setShowUserForm(false); await loadPeople(); await loadHistory()
   }
@@ -1024,6 +1043,8 @@ function App() {
   async function saveUserEdit(event: FormEvent) {
     event.preventDefault()
     if (!supabase || !editingPerson) return
+    if (!isValidPortalUsername(userEditDraft.username.trim())) { setError('Логин должен содержать 3–40 символов: латинские буквы, цифры, дефис или подчёркивание.'); return }
+    if (userEditDraft.password && (userEditDraft.password.length < 12 || userEditDraft.password.length > 128)) { setError('Новый пароль должен содержать от 12 до 128 символов.'); return }
     setSaving(true); setError('')
     const { data, error: invokeError } = await supabase.functions.invoke('admin-update-user', {
       body: {
@@ -1844,7 +1865,7 @@ function UsersView({ people, units, currentUserId, formOpen, setFormOpen, draft,
     {formOpen && <section className="surface-card admin-form-card">
       <div className="card-heading"><div><h3>Новая учётная запись</h3><p>Логин, роль портала и принадлежность к бизнес-единице</p></div><button className="icon-button" onClick={() => setFormOpen(false)}><X size={17}/></button></div>
       <form className="admin-form-grid" onSubmit={onSubmit}>
-        <label>Логин<input value={draft.username} onChange={(e) => setDraft({ ...draft, username: e.target.value })} pattern="[A-Za-z0-9_-]{3,40}" minLength={3} maxLength={40} placeholder="IVANOV01" required/><small>3–40 символов: латиница, цифры, дефис, подчёркивание</small></label>
+        <label>Логин<input value={draft.username} onChange={(e) => setDraft({ ...draft, username: e.target.value })} minLength={3} maxLength={40} placeholder="IVANOV01" required/><small>3–40 символов: латиница, цифры, дефис, подчёркивание</small></label>
         <label>Пароль<input type="password" value={draft.password} onChange={(e) => setDraft({ ...draft, password: e.target.value })} minLength={12} maxLength={128} placeholder="Не менее 12 символов" required/><small>Пароль не показывается повторно после создания</small></label>
         <label>Роль<select value={draft.role} onChange={(e) => { const role = e.target.value as PortalRole; setDraft({ ...draft, role, position_title: role === 'dispatcher' ? (draft.position_title || 'Диспетчер') : '', business_unit_id: role === 'customer' || role === 'be' ? draft.business_unit_id : '', default_from_id: role === 'customer' || role === 'dispatcher' ? draft.default_from_id : '' }) }}>{roleOptions.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
         {draft.role === 'dispatcher' && <label>Должность<select value={draft.position_title || 'Диспетчер'} onChange={(e) => setDraft({ ...draft, position_title: e.target.value as DispatcherPosition })}>{dispatcherPositions.map((position) => <option key={position} value={position}>{position}</option>)}</select><small>Системная роль остаётся «Диспетчер»; должность уточняет позицию в РЦ.</small></label>}
@@ -1883,7 +1904,7 @@ function UserEditModal({ person, units, draft, setDraft, onSubmit, onClose, savi
     <form className="request-modal user-edit-modal" onSubmit={onSubmit} onMouseDown={(e) => e.stopPropagation()}>
       <div className="modal-heading"><div><span className="modal-eyebrow">УПРАВЛЕНИЕ ДОСТУПОМ</span><h2>Редактирование пользователя</h2><p>{person.username} · {person.id.slice(0, 8)}…</p></div><button type="button" className="icon-button" onClick={onClose}><X size={18}/></button></div>
       <div className="modal-body"><div className="admin-form-grid user-edit-grid">
-        <label>Логин<input value={draft.username} onChange={(e) => setDraft({ ...draft, username: e.target.value })} pattern="[A-Za-z0-9_-]{3,40}" minLength={3} maxLength={40} required/><small>При смене логина обновится и имя для входа.</small></label>
+        <label>Логин<input value={draft.username} onChange={(e) => setDraft({ ...draft, username: e.target.value })} minLength={3} maxLength={40} required/><small>При смене логина обновится и имя для входа.</small></label>
         <label>Новый пароль<input type="password" value={draft.password} onChange={(e) => setDraft({ ...draft, password: e.target.value })} minLength={12} maxLength={128} placeholder="Оставьте пустым без изменений"/><small>Не менее 12 символов; необязательно.</small></label>
         <label>Роль<select value={draft.role} disabled={isSelf} onChange={(e) => { const role = e.target.value as PortalRole; setDraft({ ...draft, role, position_title: role === 'dispatcher' ? (draft.position_title || 'Диспетчер') : '', business_unit_id: role === 'customer' || role === 'be' ? draft.business_unit_id : '', default_from_id: role === 'customer' || role === 'dispatcher' ? draft.default_from_id : '' }) }}>{roleOptions.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
         {draft.role === 'dispatcher' && <label>Должность<select value={draft.position_title || 'Диспетчер'} onChange={(e) => setDraft({ ...draft, position_title: e.target.value as DispatcherPosition })}>{dispatcherPositions.map((position) => <option key={position} value={position}>{position}</option>)}</select></label>}

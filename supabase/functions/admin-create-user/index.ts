@@ -10,14 +10,15 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
   headers: { ...cors, 'Content-Type': 'application/json' }
 })
 
-type PortalRole = 'super_admin' | 'admin' | 'technician' | 'utz' | 'dispatcher' | 'be' | 'customer'
+type PortalRole = 'super_admin' | 'admin' | 'technician' | 'utz' | 'dispatcher' | 'be' | 'customer' | 'security'
 type LegacyRole = 'customer' | 'dispatcher' | 'utz' | 'admin'
 type DispatcherPosition = 'Диспетчер' | 'Руководитель РЦ' | 'Старший смены РЦ'
-const portalRoles: PortalRole[] = ['super_admin', 'admin', 'technician', 'utz', 'dispatcher', 'be', 'customer']
+// 'security' is a portal-only observer role; its legacy app_role remains 'customer'.
+const portalRoles: PortalRole[] = ['super_admin', 'admin', 'technician', 'utz', 'dispatcher', 'be', 'customer', 'security']
 const positions: DispatcherPosition[] = ['Диспетчер', 'Руководитель РЦ', 'Старший смены РЦ']
 const legacyRoleFor = (role: PortalRole): LegacyRole => {
   if (role === 'super_admin' || role === 'admin') return 'admin'
-  if (role === 'technician' || role === 'be') return 'customer'
+  if (role === 'technician' || role === 'be' || role === 'security') return 'customer'
   if (role === 'utz') return 'utz'
   if (role === 'dispatcher') return 'dispatcher'
   return 'customer'
@@ -59,7 +60,7 @@ Deno.serve(async (req) => {
 
   if (!/^[A-Za-z0-9_-]{3,40}$/.test(username)) return json({ error: 'Логин: 3–40 символов, латиница, цифры, дефис и подчёркивание.' }, 400)
   if (password.length < 12 || password.length > 128) return json({ error: 'Пароль должен содержать от 12 до 128 символов.' }, 400)
-  if (!portalRoles.includes(requestedRole)) return json({ error: 'Неизвестная роль портала.' }, 400)
+  if (!portalRoles.includes(requestedRole)) return json({ error: `Неизвестная роль портала: ${requestedRole}.`, code: 'INVALID_PORTAL_ROLE', stage: 'validation' }, 400)
   if (requestedRole === 'super_admin' && !canAssignSuperAdmin) return json({ error: 'Назначить суперадминистратора может только суперадминистратор.' }, 403)
 
   const positionTitle: DispatcherPosition | null = requestedRole === 'dispatcher'
@@ -92,7 +93,7 @@ Deno.serve(async (req) => {
 
   const email = `${username.toLowerCase()}@login.akson-transport.invalid`
   const { data: created, error: createError } = await admin.auth.admin.createUser({ email, password, email_confirm: true })
-  if (createError || !created.user) return json({ error: createError?.message || 'Не удалось создать пользователя.' }, 400)
+  if (createError || !created.user) return json({ error: createError?.message || 'Не удалось создать пользователя.', code: 'AUTH_CREATE_FAILED', stage: 'auth.admin.createUser' }, 400)
 
   const legacyRole = legacyRoleFor(requestedRole)
   const { error: profileError } = await admin.from('profiles').insert({
@@ -107,7 +108,7 @@ Deno.serve(async (req) => {
   })
   if (profileError) {
     await admin.auth.admin.deleteUser(created.user.id)
-    return json({ error: profileError.message }, 400)
+    return json({ error: profileError.message, code: 'PROFILE_INSERT_FAILED', stage: 'profiles.insert', details: 'Проверьте ограничение profiles_portal_role_check и применённую миграцию 0016_rc_shipment_module.sql.' }, 400)
   }
 
   const { error: auditError } = await admin.from('audit_log').insert({
@@ -120,7 +121,7 @@ Deno.serve(async (req) => {
   if (auditError) {
     await admin.from('profiles').delete().eq('id', created.user.id)
     await admin.auth.admin.deleteUser(created.user.id)
-    return json({ error: `Не удалось записать аудит создания пользователя: ${auditError.message}` }, 500)
+    return json({ error: `Не удалось записать аудит создания пользователя: ${auditError.message}`, code: 'AUDIT_INSERT_FAILED', stage: 'audit_log.insert' }, 500)
   }
 
   return json({ id: created.user.id, username, role: legacyRole, portal_role: requestedRole, position_title: positionTitle })
