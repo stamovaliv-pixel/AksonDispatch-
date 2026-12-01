@@ -73,7 +73,9 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
   const shiftFields = allFields || (portalRole === 'dispatcher' && profile.position_title === 'Старший смены РЦ')
   const canCreate = allFields || (portalRole === 'dispatcher' && (!profile.position_title || profile.position_title === 'Диспетчер'))
   const canManageReferences = allFields || (portalRole === 'dispatcher' && ['Диспетчер', 'Старший смены РЦ'].includes(profile.position_title || 'Диспетчер'))
-  const canManageSchedules = allFields
+  // The Dispatcher position can edit schedules; Senior Shift remains read-only.
+  // allFields also includes the RC Manager, Administrator and Super Administrator.
+  const canManageSchedules = dispatcherFields
   const observer = !dispatcherFields && !shiftFields
 
   const [month, setMonth] = useState(() => {
@@ -389,7 +391,7 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
   </div>
 
   if (page === 'schedules') return <div className="rc-module-content"><div className="rc-module-intro"><span className="rc-eyebrow">РАСПРЕДЕЛИТЕЛЬНЫЙ ЦЕНТР</span><h2>Графики машин</h2><p>Плановое количество машин для каждой БЕ по дням недели. Для сегодняшних и будущих дат система автоматически создаёт строки по графику при открытии дня.</p></div>
-    {!canManageSchedules && <div className="rc-readonly-note"><ShieldCheck size={16}/> Графики доступны для просмотра. Изменять план может руководитель РЦ или администратор.</div>}
+    {!canManageSchedules && <div className="rc-readonly-note"><ShieldCheck size={16}/> Графики доступны для просмотра. Изменять план могут диспетчер, руководитель РЦ и администраторы.</div>}
     <section className="surface-card rc-schedule-card"><div className="rc-schedule-toolbar"><div><strong>Недельный план по БЕ</strong><small>План применяется при формировании новых дат. Уже созданные рейсы не изменяются.</small></div><button className="button button-primary" onClick={() => void saveSchedules()} disabled={!canManageSchedules || scheduleSaving || scheduleLoading || !units.length}><Save size={14}/>{scheduleSaving ? 'Сохраняем…' : 'Сохранить график'}</button></div>
       {scheduleLoading ? <div className="rc-loading"><RefreshCw size={17}/> Загружаем графики…</div> : !units.length ? <div className="rc-empty-state">В справочнике пока нет активных бизнес-единиц.</div> : <div className="rc-schedule-units">{units.map((unit) => <div className="rc-schedule-unit" key={unit.id}><div className="rc-schedule-unit-title"><strong>{unit.name}</strong><span>{unit.code}</span></div><div className="rc-schedule-grid"><div className="rc-schedule-grid-head"><span>День недели</span><span>Машин</span><span>Плановое время</span></div>{weekdays.map((day, index) => { const row = scheduleValue(unit.id, index + 1); return <div className="rc-schedule-grid-row" key={day}><strong>{day}</strong><input aria-label={`${unit.name}: машин в ${day}`} type="number" min="0" max="300" step="1" value={row.machine_count} disabled={!canManageSchedules} onChange={(e) => changeSchedule(unit.id, index + 1, { machine_count: Number(e.target.value) || 0, is_active: true })}/><input aria-label={`${unit.name}: плановое время в ${day}`} type="text" placeholder="к 19:00" value={row.planned_time} maxLength={80} disabled={!canManageSchedules} onChange={(e) => changeSchedule(unit.id, index + 1, { planned_time: e.target.value })}/></div>})}</div></div>)}</div>}
     </section>
