@@ -98,7 +98,7 @@ const roleModuleAccess: Record<PortalRole, PortalModuleKey[]> = {
   technician: ['warehouse-logistics', 'client-delivery'],
   utz: ['requests'],
   dispatcher: ['requests', 'rc-shipment'],
-  be: ['requests', 'warehouse-logistics', 'client-delivery'],
+  be: ['requests', 'warehouse-logistics'],
   customer: ['requests']
 }
 const roleDescriptions: Record<PortalRole, string> = {
@@ -108,12 +108,12 @@ const roleDescriptions: Record<PortalRole, string> = {
   utz: 'Просмотр и контроль транспортной логистики без редактирования',
   dispatcher: 'Транспортная логистика и распределительный центр',
   security: 'Наблюдение за процессами распределительного центра без права редактирования',
-  be: 'Транспортная логистика, Бизнес-единица и клиентская доставка',
+  be: 'Как у заказчика: собственные транспортные заявки и календарь, дополнительно — модуль Бизнес единица',
   customer: 'Создание, просмотр и отмена своих транспортных заявок до начала обработки'
 }
 const dispatcherPositions: DispatcherPosition[] = ['Диспетчер', 'Руководитель РЦ', 'Старший смены РЦ']
 const portalRoleOf = (profile: Pick<Profile, 'portal_role' | 'role'>): PortalRole => profile.portal_role || profile.role
-const isPortalOnlyRole = (role: PortalRole) => role === 'technician' || role === 'be' || role === 'security'
+const isPortalOnlyRole = (role: PortalRole) => role === 'technician' || role === 'security'
 const canAccessStatisticsJournal = (profile: Pick<Profile, 'portal_role' | 'role'>) => ['super_admin', 'admin', 'dispatcher'].includes(portalRoleOf(profile))
 // Only transport operators (legacy portal role: dispatcher), admins and super admins may manage the carrier directory.
 const canManageTransportCarriers = (profile: Pick<Profile, 'portal_role' | 'role'>) => ['dispatcher', 'admin', 'super_admin'].includes(portalRoleOf(profile))
@@ -262,9 +262,13 @@ function App() {
       if (!alive) return
       if (profileError || !data) { setError(`Не удалось загрузить профиль: ${profileError?.message || 'профиль не найден'}`); return }
       if (!data.is_active) { await supabase?.auth.signOut(); setError('Учётная запись заблокирована администратором.'); return }
+      const normalizedPortalRole = (data.portal_role || data.role) as PortalRole
       const normalizedProfile = {
         ...data,
-        portal_role: (data.portal_role || data.role) as PortalRole,
+        // BE has customer-level transport permissions; normalize the legacy
+        // operational role even if an older profile row contains a stale value.
+        role: normalizedPortalRole === 'be' ? 'customer' : data.role,
+        portal_role: normalizedPortalRole,
         position_title: data.position_title || null
       } as Profile
       if (loadedProfileIdRef.current !== data.id) {
@@ -278,10 +282,13 @@ function App() {
           dispatcher: ['overview', 'calendar', 'requests', 'stats-journal', 'reports', 'history', 'instructions'],
           admin: ['overview', 'calendar', 'requests', 'stats-journal', 'reports', 'users', 'directory', 'settings', 'history', 'instructions', 'fuel-limits', 'fuel-references']
         }
+        const profileAllowedViews = portalRole === 'be'
+          ? [...allowedViews[normalizedProfile.role], 'fuel-limits', 'fuel-references'] as View[]
+          : allowedViews[normalizedProfile.role]
         const defaultView: View = isPortalOnlyRole(portalRole)
           ? 'portal-home'
           : normalizedProfile.role === 'customer' || normalizedProfile.role === 'utz' ? 'calendar' : 'overview'
-        setView(isPortalOnlyRole(portalRole) ? 'portal-home' : savedView && allowedViews[normalizedProfile.role]?.includes(savedView) ? savedView : defaultView)
+        setView(isPortalOnlyRole(portalRole) ? 'portal-home' : savedView && profileAllowedViews.includes(savedView) ? savedView : defaultView)
       }
       setProfile(normalizedProfile)
       setError('')
@@ -642,7 +649,10 @@ function App() {
       .select('id,username,role,portal_role,position_title,business_unit_id,default_from_id,is_active,created_at')
       .order('username')
     if (peopleError) setError(`Пользователи: ${peopleError.message}`)
-    else setPeople((data || []).map((row: any) => ({ ...row, portal_role: (row.portal_role || row.role) as PortalRole })) as Profile[])
+    else setPeople((data || []).map((row: any) => {
+      const portalRole = (row.portal_role || row.role) as PortalRole
+      return { ...row, role: portalRole === 'be' ? 'customer' : row.role, portal_role: portalRole }
+    }) as Profile[])
   }
 
   async function loadSettings() {
@@ -1241,7 +1251,7 @@ function App() {
           const selected = (requestsLive && !isRcWorkspace && !isFuelWorkspace) || (rcLive && isRcWorkspace) || (fuelLive && isFuelWorkspace)
           const detail = module.detail || module.status
           const canOpen = requestsLive || rcLive || fuelLive
-          return <button type="button" key={module.key} className={`portal-module-item ${selected ? 'active' : canOpen ? 'ready' : 'pending'}`} aria-current={selected ? 'page' : undefined} title={detail || module.label} disabled={!canOpen} onClick={() => { if (module.key === 'rc-shipment') setView('rc-shipment'); else if (module.key === 'requests' && !isPortalOnly) setView('overview'); else if (module.key === 'warehouse-logistics' && fuelLive) setView('fuel-limits'); setSidebarOpen(false); setError(''); setNotice('') }}>
+          return <button type="button" key={module.key} className={`portal-module-item ${selected ? 'active' : canOpen ? 'ready' : 'pending'}`} aria-current={selected ? 'page' : undefined} title={detail || module.label} disabled={!canOpen} onClick={() => { if (module.key === 'rc-shipment') setView('rc-shipment'); else if (module.key === 'requests' && !isPortalOnly) setView(profile.role === 'customer' ? 'calendar' : 'overview'); else if (module.key === 'warehouse-logistics' && fuelLive) setView('fuel-limits'); setSidebarOpen(false); setError(''); setNotice('') }}>
             <Icon size={18} strokeWidth={2.1} aria-hidden="true" /><span>{module.label}</span>
           </button>
         })}
@@ -2110,7 +2120,7 @@ function RequestModal({ units, people, profile, occupancy, bookingAdvanceDays, r
   const customerOptions = people.filter((person) => {
     const assignedBe = person.business_unit_id ? units.find((unit) => unit.id === person.business_unit_id && unit.kind === 'BE') : null
     const isCurrentRequester = person.id === request?.requester_id
-    return person.role === 'customer' && portalRoleOf(person) === 'customer' && (!person.business_unit_id || !!assignedBe && assignedBe.is_active || isCurrentRequester) && (person.is_active || isCurrentRequester)
+    return person.role === 'customer' && ['customer', 'be'].includes(portalRoleOf(person)) && (!person.business_unit_id || !!assignedBe && assignedBe.is_active || isCurrentRequester) && (person.is_active || isCurrentRequester)
   })
   const canEditFields = request
     ? isStaff || (profile.role === 'customer' && isOwnRequest && request.status === 'created')
