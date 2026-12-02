@@ -1659,9 +1659,11 @@ html[data-theme="dark"] .calendar-day:is(:hover, .selected) .calendar-capacities
   flex: 0 0 auto;
 }
 .portal-module-item {
-  min-height: 36px;
   width: 184px;
+  height: 36px;
+  min-height: 36px;
   flex: 0 0 184px;
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   justify-content: flex-start;
@@ -1726,9 +1728,8 @@ html[data-theme="dark"] .calendar-day:is(:hover, .selected) .calendar-capacities
 @media (max-width: 620px) {
   .portal-module-nav { min-height: 43px; padding: 6px 10px; gap: 9px; }
   .portal-module-nav-label { font-size: 8px; }
-  .portal-module-item { min-height: 30px; padding: 5px 8px; font-size: 9px; }
+  .portal-module-item { height: 36px; min-height: 36px; padding: 5px 8px; font-size: 9px; width: 184px; flex-basis: 184px; }
   .portal-module-item small { display: none; }
-  .portal-module-item { width: 174px; flex-basis: 174px; }
   .portal-instruction-link { min-height: 30px; padding: 5px 9px; font-size: 9px; }
 }
 
