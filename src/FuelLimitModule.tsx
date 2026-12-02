@@ -52,7 +52,6 @@ const money = (value: number | null | undefined) => new Intl.NumberFormat('ru-RU
 const moneySigned = (value: number) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${money(Math.abs(value))}`
 const monthDate = (value: string) => new Date(`${value.slice(0, 7)}-01T00:00:00`)
 const monthLabel = (value: string) => monthDate(value).toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' })
-const monthShort = (year: number, month: number) => new Date(year, month - 1, 1).toLocaleDateString('ru-RU', { month: 'long' })
 const balanceDateLabel = (value: string) => { const date = monthDate(shiftMonth(value, -1)); return `25.${String(date.getMonth() + 1).padStart(2, '0')}.${date.getFullYear()}` }
 const shiftMonth = (value: string, delta: number) => {
   const date = monthDate(value)
@@ -95,7 +94,6 @@ export default function FuelLimitModule({ page, profile, units, onNotice, onErro
   const [period, setPeriod] = useState(activeBudgetPeriod)
   const [activePeriod, setActivePeriod] = useState(activeBudgetPeriod)
   const [currentDate, setCurrentDate] = useState(moscowDate)
-  const [selectedYear, setSelectedYear] = useState(() => Number(activeBudgetPeriod().slice(0, 4)))
   const [selectedBeId, setSelectedBeId] = useState(assignedBeId || '')
   const [directoryRows, setDirectoryRows] = useState<FuelCardDirectory[]>([])
   const [forecastRows, setForecastRows] = useState<FuelFpForecast[]>([])
@@ -204,7 +202,6 @@ export default function FuelLimitModule({ page, profile, units, onNotice, onErro
     const previous = previousActivePeriodRef.current
     if (activePeriod > previous && period === previous) {
       setPeriod(activePeriod)
-      setSelectedYear(Number(activePeriod.slice(0, 4)))
     }
     previousActivePeriodRef.current = activePeriod
   }, [activePeriod, period])
@@ -216,7 +213,6 @@ export default function FuelLimitModule({ page, profile, units, onNotice, onErro
   }, [assignedBeId, isAdmin, selectedBeId, visibleBeUnits])
   useEffect(() => {
     if (period > activePeriod) setPeriod(activePeriod)
-    setSelectedYear(Number(period.slice(0, 4)))
   }, [period, activePeriod])
   useEffect(() => {
     const ref = directoryRows.find((row) => row.business_unit_id === selectedBeId)
@@ -234,16 +230,10 @@ export default function FuelLimitModule({ page, profile, units, onNotice, onErro
   const selectPeriod = (value: string) => {
     if (value > activePeriod) return
     setPeriod(value)
-    setSelectedYear(Number(value.slice(0, 4)))
   }
-  const canGoToNextYear = selectedYear < Number(activePeriod.slice(0, 4))
-  const changeYear = (delta: number) => {
-    const nextYear = selectedYear + delta
-    if (nextYear > Number(activePeriod.slice(0, 4))) return
-    setSelectedYear(nextYear)
-    const maxMonth = nextYear < Number(activePeriod.slice(0, 4)) ? 12 : Number(activePeriod.slice(5, 7))
-    selectPeriod(`${nextYear}-${String(maxMonth).padStart(2, '0')}-01`)
-  }
+  const previousPeriod = shiftMonth(period, -1)
+  const nextPeriod = shiftMonth(period, 1)
+  const canSelectNextPeriod = nextPeriod <= activePeriod
 
   const forecastByBePeriod = useMemo(() => new Map(forecastRows.map((row) => [rowKey(row.business_unit_id, row.period_month), Number(row.fp_amount)])), [forecastRows])
   const entryByBePeriod = useMemo(() => new Map(entryRows.map((row) => [rowKey(row.business_unit_id, row.period_month), row])), [entryRows])
@@ -402,28 +392,6 @@ export default function FuelLimitModule({ page, profile, units, onNotice, onErro
           ? 'Бюджетный месяц уже завершён. Данные доступны только для просмотра; администратор может выдать разовое открытие.'
           : `Окно заполнения бюджета на ${monthLabel(period)}: ${submissionWindowLabel(period)}. Вне этого периода карточка доступна только для просмотра.`
 
-  const monthCells = Array.from({ length: 12 }, (_, index) => {
-    const month = index + 1
-    const monthPeriod = `${selectedYear}-${String(month).padStart(2, '0')}-01`
-    const accessible = monthPeriod <= activePeriod
-    const monthEntries = entryRows.filter((entry) => entry.period_month === monthPeriod)
-    const savedCount = monthEntries.length
-    const allSaved = visibleBeUnits.length > 0 && savedCount >= visibleBeUnits.length
-    const monthGrants = editGrantRows.filter((grant) => grant.period_month === monthPeriod && grantIsActive(grant))
-    const hasGrant = monthGrants.length > 0
-    const isOpen = periodSubmissionWindowOpen(monthPeriod) && !allSaved
-    const isSelected = period === monthPeriod
-    let status = 'Не открыт'
-    let statusClass = 'future'
-    if (hasGrant) { status = `Разовый доступ · ${monthGrants.length}`; statusClass = 'grant' }
-    else if (accessible && allSaved) { status = 'Лимит согласован'; statusClass = 'saved' }
-    else if (accessible && savedCount > 0) { status = `Согласовано ${savedCount}/${visibleBeUnits.length}`; statusClass = 'partial' }
-    else if (isOpen) { status = `Ввод ${submissionWindowLabel(monthPeriod)}`; statusClass = 'open' }
-    else if (accessible && monthPeriod === activePeriod) { status = 'Окно завершено'; statusClass = 'closed' }
-    else if (accessible) { status = 'Только просмотр'; statusClass = 'readonly' }
-    return { month, monthPeriod, accessible, savedCount, allSaved, isOpen, isSelected, status, statusClass }
-  })
-
   return <div className="fuel-limit-module">
     <section className="fuel-limit-important-note">
       <AlertCircle size={18}/>
@@ -451,33 +419,15 @@ export default function FuelLimitModule({ page, profile, units, onNotice, onErro
       </div>
     </section>}
 
-    <section className="fuel-limit-month-picker">
-      <div className="fuel-limit-month-picker-head">
-        <div><span className="fuel-limit-eyebrow">КАЛЕНДАРЬ БЮДЖЕТНЫХ ПЕРИОДОВ</span><h2>{selectedYear} год</h2><p>Каждая ячейка — месяц бюджета: декабрь 2026 заполняется 20–25 ноября 2026, январь 2027 — 20–25 декабря 2026. Будущие периоды закрыты.</p></div>
-        <div className="fuel-limit-year-controls">
-          <button type="button" className="icon-button" title="Предыдущий год" onClick={() => changeYear(-1)}><ArrowLeft size={16}/></button>
-          <button type="button" className="icon-button" title="Следующий год" disabled={!canGoToNextYear} onClick={() => changeYear(1)}><ArrowRight size={16}/></button>
-        </div>
-      </div>
-      <div className="fuel-limit-month-grid">
-        {monthCells.map((cell) => <button
-          type="button"
-          key={cell.monthPeriod}
-          className={`fuel-limit-month-cell ${cell.isSelected ? 'selected' : ''} ${cell.statusClass}`}
-          disabled={!cell.accessible}
-          onClick={() => selectPeriod(cell.monthPeriod)}
-        >
-          <strong>{monthShort(selectedYear, cell.month)}</strong>
-          <span>{cell.status}</span>
-          {cell.allSaved && <CheckCircle2 size={15} className="fuel-limit-month-check"/>}
-        </button>)}
-      </div>
-      {refreshing && <div className="fuel-limit-refreshing"><RefreshCw size={13}/>Обновляем данные</div>}
-    </section>
-
     <section className="fuel-limit-periodbar">
       <div className="fuel-limit-period-title"><span className="fuel-limit-eyebrow">ВЫБРАННЫЙ БЮДЖЕТНЫЙ ПЕРИОД</span><strong>{monthLabel(period)}</strong><small>{selectedGrantActive ? 'Разовое редактирование открыто администратором' : selectedEntrySaved ? 'Лимит согласован · редактирование закрыто' : regularPeriodWindowOpen ? `Ввод данных на ${monthLabel(period)}: ${submissionWindowLabel(period)}` : selectedPeriodEntries.length ? 'Согласованные значения доступны для просмотра' : `Ввод данных на ${monthLabel(period)}: ${submissionWindowLabel(period)}`}</small></div>
-      <span className={`fuel-limit-period-status ${canEditSelected ? 'open' : selectedEntrySaved ? 'saved' : 'locked'}`}>{selectedGrantActive ? <><UnlockKeyhole size={14}/>Разовое открытие</> : canEditSelected ? <><Clock3 size={14}/>Окно заполнения открыто</> : selectedEntrySaved ? <><CheckCircle2 size={14}/>Лимит согласован</> : <><LockKeyhole size={14}/>Редактирование закрыто</>}</span>
+      <div className="fuel-limit-period-actions">
+        <div className="fuel-limit-period-controls" aria-label="Навигация по бюджетным месяцам">
+          <button type="button" className="icon-button" title={`Предыдущий месяц: ${monthLabel(previousPeriod)}`} aria-label={`Предыдущий месяц: ${monthLabel(previousPeriod)}`} onClick={() => selectPeriod(previousPeriod)}><ArrowLeft size={16}/></button>
+          <button type="button" className="icon-button" title={canSelectNextPeriod ? `Следующий месяц: ${monthLabel(nextPeriod)}` : 'Следующий бюджетный месяц ещё не открыт'} aria-label={canSelectNextPeriod ? `Следующий месяц: ${monthLabel(nextPeriod)}` : 'Следующий бюджетный месяц ещё не открыт'} disabled={!canSelectNextPeriod} onClick={() => selectPeriod(nextPeriod)}><ArrowRight size={16}/></button>
+        </div>
+        <span className={`fuel-limit-period-status ${canEditSelected ? 'open' : selectedEntrySaved ? 'saved' : 'locked'}`}>{selectedGrantActive ? <><UnlockKeyhole size={14}/>Разовое открытие</> : canEditSelected ? <><Clock3 size={14}/>Окно заполнения открыто</> : selectedEntrySaved ? <><CheckCircle2 size={14}/>Лимит согласован</> : <><LockKeyhole size={14}/>Редактирование закрыто</>}</span>
+      </div>
     </section>
     <div className="fuel-limit-period-note"><CalendarDays size={15}/>{periodWindowNote}</div>
 
