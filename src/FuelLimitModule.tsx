@@ -257,6 +257,24 @@ export default function FuelLimitModule({ page, profile, units, onNavigate, onNo
     return result
   }, [editGrantRows])
   const directoryByBe = useMemo(() => new Map(directoryRows.map((row) => [row.business_unit_id, row])), [directoryRows])
+  const currentCalendarPeriod = `${currentDate.year}-${String(currentDate.month).padStart(2, '0')}-01`
+  const nextBudgetPeriod = shiftMonth(currentCalendarPeriod, 1)
+  const nextBudgetIsAccessible = nextBudgetPeriod <= activePeriod
+  const nextBudgetWindowOpen = periodSubmissionWindowOpen(nextBudgetPeriod)
+  const nextBudgetEntry = selectedUnit ? entryByBePeriod.get(rowKey(selectedUnit.id, nextBudgetPeriod)) || null : null
+  const nextBudgetGrant = selectedUnit ? activeGrantByBePeriod.get(rowKey(selectedUnit.id, nextBudgetPeriod)) || null : null
+  const nextBudgetMonthName = monthLabel(nextBudgetPeriod)
+  const nextBudgetSourceMonth = monthDate(shiftMonth(nextBudgetPeriod, -1))
+  const nextBudgetOpenDate = `20 ${nextBudgetSourceMonth.toLocaleDateString('ru-RU', { month: 'long' })}`
+  const nextBudgetDescription = nextBudgetEntry
+    ? 'Лимит зафиксирован. Повторное редактирование возможно только по разовому разрешению администратора.'
+    : nextBudgetGrant
+      ? 'Администратор выдал разовый доступ. Перейдите к карточке месяца, чтобы завершить сохранение.'
+      : nextBudgetWindowOpen && nextBudgetIsAccessible
+        ? 'Можно внести остаток на 25-е число и проверить ФП из справочника. После сохранения лимит будет зафиксирован.'
+        : nextBudgetIsAccessible && currentDate.day > 25
+          ? 'Окно уже закрыто. При пропуске срока обратитесь к администратору для разового открытия карточки.'
+          : `Окно заполнения: ${submissionWindowLabel(nextBudgetPeriod)}. До открытия будущие данные и карточка месяца недоступны.`
   const selectedPeriodEntries = useMemo(() => entryRows.filter((row) => row.period_month === period), [entryRows, period])
   const entriesSaved = selectedPeriodEntries.length
   const totalLimit = selectedPeriodEntries.reduce((sum, row) => sum + Number(row.agreed_limit_amount || 0), 0)
@@ -427,6 +445,19 @@ export default function FuelLimitModule({ page, profile, units, onNavigate, onNo
       <div className="fuel-limit-kpi"><span>Использование ФП</span><strong>{yearUsagePercent.toLocaleString('ru-RU', { maximumFractionDigits: 1 })}%</strong><small>Лимит относительно планового ФП</small></div>
     </section>}
     {!isReferencePage && <p className="fuel-limit-kpi-caption">Экономия / перерасход рассчитаны как разница между ФП и суммой согласованных лимитов с начала календарного года.</p>}
+
+    {!isReferencePage && <section className={`fuel-next-budget-banner ${nextBudgetEntry ? 'is-saved' : nextBudgetWindowOpen && nextBudgetIsAccessible ? 'is-open' : nextBudgetIsAccessible && currentDate.day > 25 ? 'is-closed' : ''}`}>
+      <div className="fuel-next-budget-icon"><CalendarDays size={20}/></div>
+      <div className="fuel-next-budget-copy">
+        <span className="fuel-limit-eyebrow">СЛЕДУЮЩИЙ БЮДЖЕТНЫЙ ПЕРИОД</span>
+        <strong>{nextBudgetMonthName}</strong>
+        <p>{nextBudgetDescription}</p>
+      </div>
+      <div className="fuel-next-budget-action">
+        <span className={`fuel-next-budget-status ${nextBudgetEntry ? 'saved' : nextBudgetWindowOpen && nextBudgetIsAccessible ? 'open' : nextBudgetIsAccessible && currentDate.day > 25 ? 'closed' : 'upcoming'}`}>{nextBudgetEntry ? <><CheckCircle2 size={13}/>Лимит согласован</> : nextBudgetGrant ? <><UnlockKeyhole size={13}/>Разовый доступ</> : nextBudgetWindowOpen && nextBudgetIsAccessible ? <><Clock3 size={13}/>Открыто до 25 числа</> : nextBudgetIsAccessible && currentDate.day > 25 ? <><LockKeyhole size={13}/>Окно завершено</> : <><CalendarDays size={13}/>{nextBudgetOpenDate}</>}</span>
+        <button type="button" className="fuel-next-budget-button" disabled={!nextBudgetIsAccessible || period === nextBudgetPeriod} onClick={() => selectPeriod(nextBudgetPeriod)}>{period === nextBudgetPeriod ? 'Период выбран' : nextBudgetIsAccessible ? 'Перейти к месяцу' : 'Пока недоступен'}<ArrowRight size={14}/></button>
+      </div>
+    </section>}
 
     <section className="fuel-limit-month-picker">
       <div className="fuel-limit-month-picker-head">

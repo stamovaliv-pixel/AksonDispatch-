@@ -44,3 +44,27 @@
 .fuel-limit-grant-note{display:flex;align-items:flex-start;gap:8px;margin-top:11px;padding:10px 12px;border:1px solid rgba(124,92,198,.24);border-radius:9px;background:rgba(124,92,198,.075);color:#7652b8;font-size:11px;line-height:1.5}
 .fuel-limit-grant-note svg{flex:none;margin-top:1px}
 @media(max-width:700px){.fuel-limit-row-status-group{align-items:flex-start}.fuel-limit-admin-unlock{white-space:normal;text-align:left}}
+
+
+/* Upcoming budget period callout: explains the next month without unlocking its data early. */
+.fuel-next-budget-banner{display:flex;align-items:center;gap:14px;padding:15px 17px;border:1px solid rgba(38,137,200,.24);border-radius:13px;background:linear-gradient(105deg,rgba(38,137,200,.075),rgba(38,137,200,.025));box-shadow:0 5px 16px rgba(17,44,74,.025);min-width:0}
+.fuel-next-budget-icon{width:42px;height:42px;display:grid;place-items:center;flex:none;border-radius:12px;background:rgba(38,137,200,.12);color:#2689c8}
+.fuel-next-budget-copy{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
+.fuel-next-budget-copy>strong{font-size:17px;line-height:1.25;color:var(--text,#172b44);text-transform:capitalize}
+.fuel-next-budget-copy>p{margin:0;color:var(--text-muted,#8591a3);font-size:11px;line-height:1.5}
+.fuel-next-budget-action{display:flex;align-items:flex-end;flex-direction:column;gap:8px;flex:none}
+.fuel-next-budget-status{display:inline-flex;align-items:center;gap:5px;padding:5px 8px;border-radius:999px;font-size:10px;font-weight:750;white-space:nowrap}
+.fuel-next-budget-status.upcoming{background:rgba(38,137,200,.1);color:#247db5}
+.fuel-next-budget-status.open{background:rgba(27,166,112,.11);color:#16835c}
+.fuel-next-budget-status.saved{background:rgba(27,166,112,.11);color:#16835c}
+.fuel-next-budget-status.closed{background:rgba(217,150,46,.12);color:#9a6a13}
+.fuel-next-budget-banner.is-open{border-color:rgba(27,166,112,.28);background:linear-gradient(105deg,rgba(27,166,112,.075),rgba(27,166,112,.02))}
+.fuel-next-budget-banner.is-open .fuel-next-budget-icon{background:rgba(27,166,112,.12);color:#16835c}
+.fuel-next-budget-banner.is-saved{border-color:rgba(27,166,112,.25)}
+.fuel-next-budget-banner.is-saved .fuel-next-budget-icon{background:rgba(27,166,112,.12);color:#16835c}
+.fuel-next-budget-banner.is-closed{border-color:rgba(217,150,46,.28);background:linear-gradient(105deg,rgba(217,150,46,.075),rgba(217,150,46,.02))}
+.fuel-next-budget-banner.is-closed .fuel-next-budget-icon{background:rgba(217,150,46,.12);color:#ad771e}
+.fuel-next-budget-button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:31px;padding:6px 10px;border:1px solid rgba(38,137,200,.3);border-radius:8px;background:var(--surface,#fff);color:#247db5;font:inherit;font-size:10px;font-weight:750;cursor:pointer;transition:background .16s ease,border-color .16s ease}
+.fuel-next-budget-button:hover:not(:disabled){background:rgba(38,137,200,.07);border-color:rgba(38,137,200,.5)}
+.fuel-next-budget-button:disabled{opacity:.58;cursor:default}
+@media(max-width:700px){.fuel-next-budget-banner{align-items:flex-start;gap:10px;padding:13px}.fuel-next-budget-icon{width:36px;height:36px}.fuel-next-budget-action{align-items:flex-start}.fuel-next-budget-copy>strong{font-size:15px}.fuel-next-budget-copy>p{font-size:10px}.fuel-next-budget-status{white-space:normal}}
