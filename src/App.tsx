@@ -83,10 +83,10 @@ const roleNames: Record<PortalRole, string> = {
 // `requests` includes the future dispatcher journal; `rc-shipment` is now the
 // Distribution Center workspace; `warehouse-logistics` is presented as Business Unit.
 type PortalModuleKey = 'requests' | 'client-delivery' | 'warehouse-logistics' | 'rc-shipment'
-const portalModules: { key: PortalModuleKey; label: string; navLabel?: string; icon: typeof FileSpreadsheet; status?: string; detail?: string }[] = [
+const portalModules: { key: PortalModuleKey; label: string; icon: typeof FileSpreadsheet; status?: string; detail?: string }[] = [
   { key: 'requests', label: 'Транспортная логистика', icon: Route, detail: 'Заявки, статистика и перевозчики' },
-  { key: 'rc-shipment', label: 'Распределительный центр', navLabel: 'РЦ', icon: Package, detail: 'Отгрузка, справочники и графики машин' },
-  { key: 'warehouse-logistics', label: 'Бизнес единица', navLabel: 'БЕ', icon: Building2, detail: 'Лимит ГСМ и справочник топливных карт' },
+  { key: 'rc-shipment', label: 'Распределительный центр', icon: Package, detail: 'Отгрузка, справочники и графики машин' },
+  { key: 'warehouse-logistics', label: 'Бизнес единица', icon: Building2, detail: 'Лимит ГСМ и справочник топливных карт' },
   { key: 'client-delivery', label: 'Клиентская доставка', icon: Truck, status: 'Следующий этап' }
 ]
 // The dispatcher journal is grouped into Transport Logistics in the portal UI.
@@ -1249,10 +1249,9 @@ function App() {
           const rcLive = module.key === 'rc-shipment'
           const fuelLive = module.key === 'warehouse-logistics' && fuelModuleRole
           const selected = (requestsLive && !isRcWorkspace && !isFuelWorkspace) || (rcLive && isRcWorkspace) || (fuelLive && isFuelWorkspace)
-          const detail = module.detail || module.status
           const canOpen = requestsLive || rcLive || fuelLive
-          return <button type="button" key={module.key} className={`portal-module-item ${selected ? 'active' : canOpen ? 'ready' : 'pending'}`} aria-current={selected ? 'page' : undefined} title={detail || module.label} disabled={!canOpen} onClick={() => { if (module.key === 'rc-shipment') setView('rc-shipment'); else if (module.key === 'requests' && !isPortalOnly) setView(profile.role === 'customer' ? 'calendar' : 'overview'); else if (module.key === 'warehouse-logistics' && fuelLive) setView('fuel-limits'); setSidebarOpen(false); setError(''); setNotice('') }}>
-            <Icon size={18} strokeWidth={2.1} aria-hidden="true" /><span>{module.navLabel || module.label}</span>
+          return <button type="button" key={module.key} className={`portal-module-item portal-module-icon-only ${selected ? 'active' : canOpen ? 'ready' : 'pending'}`} aria-label={module.label} aria-current={selected ? 'page' : undefined} title={module.label} disabled={!canOpen} onClick={() => { if (module.key === 'rc-shipment') setView('rc-shipment'); else if (module.key === 'requests' && !isPortalOnly) setView(profile.role === 'customer' ? 'calendar' : 'overview'); else if (module.key === 'warehouse-logistics' && fuelLive) setView('fuel-limits'); setSidebarOpen(false); setError(''); setNotice('') }}>
+            <Icon size={20} strokeWidth={2.1} aria-hidden="true" />
           </button>
         })}
       </div>
@@ -1287,7 +1286,7 @@ function App() {
           penaltyFrom={carrierPenaltyFrom} setPenaltyFrom={(value) => { setCarrierPenaltyFrom(value); setCarrierPenaltyGenerated(false) }} penaltyTo={carrierPenaltyTo} setPenaltyTo={(value) => { setCarrierPenaltyTo(value); setCarrierPenaltyGenerated(false) }}
           penaltyRows={carrierPenaltyRows} penaltyLoading={carrierPenaltyLoading} penaltyGenerated={carrierPenaltyGenerated} onGenerate={loadCarrierPenaltyReport} />}
         {(view === 'rc-shipment' || view === 'rc-shipment-references' || view === 'rc-shipment-schedules') && roleModuleAccess[portalRoleOf(profile)].includes('rc-shipment') && <RcShipmentModule page={view === 'rc-shipment-references' ? 'references' : view === 'rc-shipment-schedules' ? 'schedules' : 'shipment'} profile={profile} onNotice={setNotice} onError={setError} />}
-        {isFuelWorkspace && fuelModuleRole && roleModuleAccess[portalRoleOf(profile)].includes('warehouse-logistics') && <FuelLimitModule page={view === 'fuel-references' ? 'references' : 'limits'} profile={profile} units={units} onNavigate={(next) => setView(next === 'references' ? 'fuel-references' : 'fuel-limits')} onNotice={setNotice} onError={setError} />}
+        {isFuelWorkspace && fuelModuleRole && roleModuleAccess[portalRoleOf(profile)].includes('warehouse-logistics') && <FuelLimitModule page={view === 'fuel-references' ? 'references' : 'limits'} profile={profile} units={units} onNotice={setNotice} onError={setError} />}
         {!isPortalOnly && view === 'users' && isAdmin && <UsersView people={people} units={units} currentUserId={profile.id} formOpen={showUserForm} setFormOpen={setShowUserForm} draft={userDraft} setDraft={setUserDraft} onSubmit={createUser} onToggle={toggleUser} onEdit={openUserEditor} saving={saving} canAssignSuperAdmin={isSuperAdmin} />}
         {!isPortalOnly && view === 'directory' && isAdmin && <DirectoryView units={units} formOpen={unitFormOpen} setFormOpen={setUnitFormOpen} draft={unitDraft} setDraft={setUnitDraft} onSubmit={saveUnit} onToggle={toggleUnit} onEdit={openUnitEditor} saving={saving} />}
         {!isPortalOnly && view === 'settings' && isAdmin && <SettingsView bookingAdvanceDays={bookingAdvanceDays} setBookingAdvanceDays={setBookingAdvanceDays} reserveSlotLimit={reserveSlotLimit} setReserveSlotLimit={setReserveSlotLimit} roleLimits={roleLimits} setRoleLimits={setRoleLimits} onSubmit={saveSettings} saving={saving} templateName={registryTemplateName} templateUploading={templateUploading} onTemplateUpload={uploadRegistryTemplate} onDownloadTemplate={downloadRegistryTemplate} />}

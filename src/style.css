@@ -1659,25 +1659,28 @@ html[data-theme="dark"] .calendar-day:is(:hover, .selected) .calendar-capacities
   flex: 0 0 auto;
 }
 .portal-module-item {
-  width: 184px;
-  height: 36px;
-  min-height: 36px;
-  flex: 0 0 184px;
+  width: 42px;
+  height: 42px;
+  min-height: 42px;
+  flex: 0 0 42px;
   box-sizing: border-box;
+  position: relative;
   display: inline-flex;
   align-items: center;
-  justify-content: flex-start;
-  gap: 9px;
-  padding: 6px 14px;
+  justify-content: center;
+  gap: 0;
+  padding: 0;
   border: 1px solid transparent;
-  border-radius: 9px;
+  border-radius: 10px;
   color: var(--muted);
-  font-size: 11px;
-  font-weight: 650;
   white-space: nowrap;
+  cursor: pointer;
+  transition: color .18s ease, background .18s ease, border-color .18s ease, transform .18s ease;
 }
-.portal-module-item > svg { flex: 0 0 18px; width: 18px; height: 18px; display: block; }
-.portal-module-item > span { flex: 1 1 auto; min-width: 0; text-align: left; }
+.portal-module-item > svg { flex: 0 0 20px; width: 20px; height: 20px; display: block; }
+.portal-module-item:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; z-index: 2; }
+.portal-module-icon-only:hover:not(:disabled) { transform: translateY(-1px); }
+.portal-module-icon-only:disabled { cursor: not-allowed; }
 .portal-module-item.active {
   color: var(--primary);
   border-color: #f6d3d5;
@@ -1728,7 +1731,7 @@ html[data-theme="dark"] .calendar-day:is(:hover, .selected) .calendar-capacities
 @media (max-width: 620px) {
   .portal-module-nav { min-height: 43px; padding: 6px 10px; gap: 9px; }
   .portal-module-nav-label { font-size: 8px; }
-  .portal-module-item { height: 36px; min-height: 36px; padding: 5px 8px; font-size: 9px; width: 184px; flex-basis: 184px; }
+  .portal-module-item { width: 40px; height: 40px; min-height: 40px; flex-basis: 40px; }
   .portal-module-item small { display: none; }
   .portal-instruction-link { min-height: 30px; padding: 5px 9px; font-size: 9px; }
 }

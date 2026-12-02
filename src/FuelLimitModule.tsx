@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertCircle, ArrowLeft, ArrowRight, BookOpen, CalendarDays, CheckCircle2, CreditCard, ExternalLink, Fuel, LockKeyhole, UnlockKeyhole, RefreshCw, Save, Wallet, Clock3 } from 'lucide-react'
+import { AlertCircle, ArrowLeft, ArrowRight, CalendarDays, CheckCircle2, CreditCard, ExternalLink, Fuel, LockKeyhole, UnlockKeyhole, RefreshCw, Save, Clock3 } from 'lucide-react'
 import { supabase } from './lib/supabase'
 import type { BusinessUnit, Profile } from './types'
 import './fuel-limit.css'
@@ -42,7 +42,6 @@ type FuelLimitModuleProps = {
   page: FuelLimitPage
   profile: Profile
   units: BusinessUnit[]
-  onNavigate: (page: FuelLimitPage) => void
   onNotice: (message: string) => void
   onError: (message: string) => void
 }
@@ -87,7 +86,7 @@ const grantIsActive = (grant?: FuelLimitEditGrant | null) => Boolean(grant && !g
 const roundUpThousand = (amount: number) => Math.max(0, Math.ceil((amount - 1e-8) / 1000) * 1000)
 const rowKey = (businessUnitId: string, period: string) => `${businessUnitId}:${period}`
 
-export default function FuelLimitModule({ page, profile, units, onNavigate, onNotice, onError }: FuelLimitModuleProps) {
+export default function FuelLimitModule({ page, profile, units, onNotice, onError }: FuelLimitModuleProps) {
   const role = portalRole(profile)
   const isAdmin = isAdminRole(profile)
   const assignedBeId = profile.business_unit_id
@@ -428,11 +427,6 @@ export default function FuelLimitModule({ page, profile, units, onNavigate, onNo
   })
 
   return <div className="fuel-limit-module">
-    <div className="fuel-limit-subnav">
-      <button type="button" className={`fuel-limit-tab ${!isReferencePage ? 'active' : ''}`} onClick={() => onNavigate('limits')}><Wallet size={16}/>Лимит ГСМ</button>
-      <button type="button" className={`fuel-limit-tab ${isReferencePage ? 'active' : ''}`} onClick={() => onNavigate('references')}><BookOpen size={16}/>Справочник</button>
-    </div>
-
     <section className="fuel-limit-important-note">
       <AlertCircle size={18}/>
       <div><strong>Важно!</strong><span>Пополнение топливной карты должно производиться в период с 01 по 20 числа текущего месяца.</span></div>

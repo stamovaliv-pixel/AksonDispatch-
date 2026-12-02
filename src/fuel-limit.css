@@ -1,5 +1,4 @@
 .fuel-limit-module{display:flex;flex-direction:column;gap:16px;min-width:0}
-.fuel-limit-subnav{display:flex;gap:8px;flex-wrap:wrap}
 .fuel-limit-tab{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--border,#dfe5ec);background:var(--surface,#fff);color:var(--text-secondary,#64748b);border-radius:11px;padding:10px 15px;font:inherit;font-weight:650;cursor:pointer;transition:.18s ease}
 .fuel-limit-tab:hover{border-color:var(--accent,#2d8bc8);color:var(--text,#172b44)}
 .fuel-limit-tab.active{background:rgba(35,137,204,.09);border-color:rgba(35,137,204,.35);color:var(--accent,#2586c3)}
