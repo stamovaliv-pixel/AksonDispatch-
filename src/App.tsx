@@ -1,7 +1,7 @@
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity, AlertCircle, AlertTriangle, ArrowRight, ArrowUpRight,
-  Building2, Boxes, CalendarDays, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight,
+  Building2, CalendarDays, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight,
   CircleHelp, FileSpreadsheet, Filter, LayoutDashboard, LogOut, Menu, Moon, Route,
   Package, Plus, RefreshCw, Search, Settings2, ShieldCheck, Sun, Truck, Users,
   Warehouse, X, Pencil, Ban, Eye, Layers3, History as HistoryIcon, Save,
@@ -85,7 +85,7 @@ const roleNames: Record<PortalRole, string> = {
 type PortalModuleKey = 'requests' | 'client-delivery' | 'warehouse-logistics' | 'rc-shipment'
 const portalModules: { key: PortalModuleKey; label: string; icon: typeof FileSpreadsheet; status?: string; detail?: string }[] = [
   { key: 'requests', label: 'Транспортная логистика', icon: Route, detail: 'Заявки, статистика и перевозчики' },
-  { key: 'rc-shipment', label: 'Распределительный центр', icon: Boxes, detail: 'Отгрузка, справочники и графики машин' },
+  { key: 'rc-shipment', label: 'Распределительный центр', icon: Package, detail: 'Отгрузка, справочники и графики машин' },
   { key: 'warehouse-logistics', label: 'Бизнес единица', icon: Building2, detail: 'Лимит ГСМ и справочник топливных карт' },
   { key: 'client-delivery', label: 'Клиентская доставка', icon: Truck, status: 'Следующий этап' }
 ]
