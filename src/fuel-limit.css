@@ -67,3 +67,30 @@
 .fuel-limit-period-controls .icon-button{width:34px;height:34px;display:grid;place-items:center}
 .fuel-limit-period-controls .icon-button:disabled{opacity:.38;cursor:not-allowed}
 @media(max-width:700px){.fuel-limit-periodbar{align-items:flex-start;flex-direction:row;flex-wrap:wrap}.fuel-limit-period-title{flex:1 1 220px}.fuel-limit-period-actions{width:100%;justify-content:space-between;flex-direction:row-reverse}.fuel-limit-period-controls{width:auto;flex:none;flex-wrap:nowrap}}
+
+/* Annual FP plan: twelve monthly values maintained together in the reference section. */
+.fuel-fp-year-toolbar{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin:2px 0 15px}
+.fuel-fp-year-select{display:flex;flex-direction:column;gap:6px;min-width:190px}
+.fuel-fp-year-select span{font-size:11px;font-weight:650;color:var(--text-muted,#78869a)}
+.fuel-fp-year-select select{height:39px;border:1px solid var(--border,#dfe5ec);border-radius:9px;padding:0 11px;background:var(--surface,#fff);color:var(--text,#172b44);font:inherit;font-size:13px}
+.fuel-fp-year-select select:focus{outline:none;border-color:var(--accent,#2689c8);box-shadow:0 0 0 3px rgba(38,137,200,.1)}
+.fuel-fp-year-progress{display:flex;align-items:baseline;gap:7px;padding:8px 11px;border:1px solid rgba(38,137,200,.18);border-radius:10px;background:rgba(38,137,200,.055);color:var(--text-muted,#78869a);font-size:11px}
+.fuel-fp-year-progress strong{color:var(--accent,#2689c8);font-size:17px}
+.fuel-fp-year-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px}
+.fuel-fp-month-cell{display:flex;flex-direction:column;gap:9px;min-width:0;padding:13px;border:1px solid var(--border,#e0e6ed);border-radius:12px;background:var(--surface,#fff);transition:border-color .16s ease,background .16s ease}
+.fuel-fp-month-cell:focus-within{border-color:rgba(38,137,200,.55);box-shadow:0 0 0 3px rgba(38,137,200,.08)}
+.fuel-fp-month-cell.is-filled{border-color:rgba(38,137,200,.28);background:rgba(38,137,200,.025)}
+.fuel-fp-month-cell.is-locked{border-color:rgba(27,166,112,.24);background:rgba(27,166,112,.035)}
+.fuel-fp-month-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.fuel-fp-month-head>strong{font-size:13px;color:var(--text,#172b44);text-transform:capitalize}
+.fuel-fp-month-status{display:inline-flex;align-items:center;gap:4px;flex:none;color:var(--text-muted,#8a96a8);font-size:9px;font-weight:700}
+.fuel-fp-month-status.filled{color:#287fb1}.fuel-fp-month-status.locked{color:#16835c}
+.fuel-fp-month-input input{width:100%;height:39px;min-width:0;box-sizing:border-box;border:1px solid var(--border,#dfe5ec);border-radius:9px;padding:0 10px;background:var(--surface,#fff);color:var(--text,#172b44);font:inherit;font-size:13px}
+.fuel-fp-month-input input:focus{outline:none;border-color:var(--accent,#2689c8);box-shadow:0 0 0 3px rgba(38,137,200,.1)}
+.fuel-fp-month-input input:disabled{background:var(--surface-muted,#f4f7fa);opacity:.85;color:var(--text-secondary,#64748b);cursor:not-allowed}
+.fuel-fp-month-cell>small{font-size:10px;line-height:1.35;color:#16835c}
+.fuel-fp-year-footer{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:15px;padding-top:13px;border-top:1px solid var(--border,#e7ebf0)}
+.fuel-fp-year-footer>span{max-width:680px;color:var(--text-muted,#8995a6);font-size:10px;line-height:1.5}
+@media(max-width:1100px){.fuel-fp-year-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:760px){.fuel-fp-year-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.fuel-fp-year-toolbar,.fuel-fp-year-footer{align-items:stretch;flex-direction:column}.fuel-fp-year-select{min-width:0;max-width:100%}.fuel-fp-year-footer button{width:100%;justify-content:center}}
+@media(max-width:440px){.fuel-fp-year-grid{grid-template-columns:1fr}}
