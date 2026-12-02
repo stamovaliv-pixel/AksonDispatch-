@@ -275,8 +275,6 @@ export default function FuelLimitModule({ page, profile, units, onNotice, onErro
           ? 'Окно уже закрыто. При пропуске срока обратитесь к администратору для разового открытия карточки.'
           : `Окно заполнения: ${submissionWindowLabel(nextBudgetPeriod)}. До открытия будущие данные и карточка месяца недоступны.`
   const selectedPeriodEntries = useMemo(() => entryRows.filter((row) => row.period_month === period), [entryRows, period])
-  const entriesSaved = selectedPeriodEntries.length
-  const totalLimit = selectedPeriodEntries.reduce((sum, row) => sum + Number(row.agreed_limit_amount || 0), 0)
   const yearStart = `${currentDate.year}-01-01`
   const yearEnd = `${currentDate.year}-${String(currentDate.month).padStart(2, '0')}-01`
   const yearEntries = useMemo(() => entryRows.filter((row) => row.period_month >= yearStart && row.period_month <= yearEnd), [entryRows, yearStart, yearEnd])
@@ -503,11 +501,6 @@ export default function FuelLimitModule({ page, profile, units, onNotice, onErro
         {selectedGrantActive && <div className="fuel-limit-grant-note"><UnlockKeyhole size={15}/>Разовый доступ действует в карточке «Лимит ГСМ». Вернитесь в этот раздел, внесите остаток и ФП и сохраните их одним действием — после этого разрешение закроется.</div>}
       </section>
     </> : <>
-      <div className="fuel-limit-kpis">
-        <div className="fuel-limit-kpi"><span>Бизнес-единиц</span><strong>{visibleBeUnits.length}</strong><small>В рамках вашего доступа</small></div>
-        <div className="fuel-limit-kpi"><span>Лимит согласован</span><strong>{entriesSaved} / {visibleBeUnits.length}</strong><small>По выбранному месяцу</small></div>
-        <div className="fuel-limit-kpi"><span>Согласованный лимит</span><strong>{money(totalLimit)}</strong><small>По зафиксированным расчётам</small></div>
-      </div>
       <section className="surface-card fuel-limit-table-card">
         <div className="fuel-limit-card-heading"><div className="fuel-limit-icon"><Fuel size={19}/></div><div><h2>Лимит ГСМ — {monthLabel(period)}</h2><p>Остаток, ФП и автоматически рассчитанный лимит на выбранный бюджетный месяц.</p></div><button type="button" className="icon-button" title="Обновить" onClick={() => void loadData()} disabled={refreshing}><RefreshCw size={16}/></button></div>
         {initialLoading ? <div className="fuel-limit-empty fuel-limit-initial-loading">Загружаем данные…</div> : !visibleBeUnits.length ? <div className="fuel-limit-empty">Нет доступных бизнес-единиц.</div> : <div className="fuel-limit-rows">
