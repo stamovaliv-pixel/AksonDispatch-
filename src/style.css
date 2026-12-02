@@ -1664,9 +1664,9 @@ html[data-theme="dark"] .calendar-day:is(:hover, .selected) .calendar-capacities
   flex: 0 0 184px;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-end;
   gap: 8px;
-  padding: 6px 10px;
+  padding: 6px 14px 6px 10px;
   border: 1px solid transparent;
   border-radius: 9px;
   color: var(--muted);
@@ -1674,6 +1674,7 @@ html[data-theme="dark"] .calendar-day:is(:hover, .selected) .calendar-capacities
   font-weight: 650;
   white-space: nowrap;
 }
+.portal-module-item span { text-align: right; }
 .portal-module-item.active {
   color: var(--primary);
   border-color: #f6d3d5;

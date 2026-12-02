@@ -32,3 +32,15 @@
 @media(max-width:700px){.fuel-limit-year-kpis{grid-template-columns:1fr 1fr}.fuel-limit-month-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.fuel-limit-month-picker{padding:14px}.fuel-limit-month-picker-head{align-items:flex-start}.fuel-limit-periodbar{align-items:flex-start;flex-direction:column}.fuel-limit-period-status{align-self:flex-start}.fuel-limit-important-note{align-items:flex-start}.fuel-limit-important-note>div{display:block}.fuel-limit-important-note strong{margin-right:6px}}
 
 .fuel-limit-kpi-caption{margin:-8px 0 0;color:var(--text-muted,#8591a3);font-size:10px;line-height:1.45}
+
+/* One-time administrator unlock for a specific BE and budget month. */
+.fuel-limit-month-cell.grant{border-color:rgba(124,92,198,.36);background:rgba(124,92,198,.07)}
+.fuel-limit-month-cell.grant span{color:#7652b8}
+.fuel-limit-row-status-group{display:flex;flex-direction:column;align-items:flex-end;gap:7px;min-width:0}
+.fuel-limit-status.reopened{color:#7652b8;background:rgba(124,92,198,.11)}
+.fuel-limit-admin-unlock{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:26px;padding:4px 8px;border:1px solid rgba(124,92,198,.26);border-radius:7px;background:rgba(124,92,198,.055);color:#7652b8;font:inherit;font-size:9px;font-weight:700;line-height:1;white-space:nowrap;cursor:pointer;transition:background .16s ease,border-color .16s ease,transform .16s ease}
+.fuel-limit-admin-unlock:hover:not(:disabled){background:rgba(124,92,198,.12);border-color:rgba(124,92,198,.48);transform:translateY(-1px)}
+.fuel-limit-admin-unlock:disabled{opacity:.55;cursor:wait;transform:none}
+.fuel-limit-grant-note{display:flex;align-items:flex-start;gap:8px;margin-top:11px;padding:10px 12px;border:1px solid rgba(124,92,198,.24);border-radius:9px;background:rgba(124,92,198,.075);color:#7652b8;font-size:11px;line-height:1.5}
+.fuel-limit-grant-note svg{flex:none;margin-top:1px}
+@media(max-width:700px){.fuel-limit-row-status-group{align-items:flex-start}.fuel-limit-admin-unlock{white-space:normal;text-align:left}}
