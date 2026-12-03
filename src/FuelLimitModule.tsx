@@ -509,7 +509,7 @@ export default function FuelLimitModule({ page, profile, units, onNotice, onErro
               const entry = entryRows.find((row) => row.business_unit_id === selectedUnit.id && row.period_month === targetPeriod)
               const value = entry ? String(entry.fp_amount_snapshot) : (fpYearDrafts[key] ?? '')
               return value.trim() ? 1 : 0
-            }).reduce((sum, value) => sum + value, 0)} / 12</strong><span>месяцев заполнено</span></div>
+            }).reduce<number>((sum, value) => sum + value, 0)} / 12</strong><span>месяцев заполнено</span></div>
           </div>
           <div className="fuel-fp-year-grid">{Array.from({ length: 12 }, (_, index) => {
             const month = index + 1
