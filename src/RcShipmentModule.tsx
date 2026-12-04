@@ -130,7 +130,9 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
   const rangeEnd = toISO(monthEnd)
   const monthDays = useMemo(() => {
     const offset = (monthStart.getDay() + 6) % 7
-    const count = Math.ceil((offset + monthEnd.getDate()) / 7) * 7
+    // Keep a stable six-week calendar so the calendar panel and its day list
+    // retain the same dimensions when switching between months.
+    const count = 42
     return Array.from({ length: count }, (_, i) => {
       const day = new Date(monthStart)
       day.setDate(1 - offset + i)
@@ -138,6 +140,8 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
     })
   }, [monthStart.getFullYear(), monthStart.getMonth()])
   const selectedRows = useMemo(() => shipments.filter((row) => row.shipment_date === selectedDate).sort((a, b) => {
+    // Return vehicles are always grouped after all regular RC outbound shipments.
+    if (a.is_return_trip !== b.is_return_trip) return Number(a.is_return_trip) - Number(b.is_return_trip)
     const unitA = units.find((u) => u.id === a.business_unit_id)?.name || ''
     const unitB = units.find((u) => u.id === b.business_unit_id)?.name || ''
     return unitA.localeCompare(unitB, 'ru') || Number(a.is_extra) - Number(b.is_extra) || (a.trip_number || '').localeCompare(b.trip_number || '', 'ru')
@@ -152,15 +156,6 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
   function confirmDiscardDraft() {
     return !draftIsDirty || window.confirm('Есть несохранённые изменения в карточке рейса. Отменить их и перейти дальше?')
   }
-  const monthTotals = useMemo(() => ({
-    trips: shipments.length,
-    extra: shipments.filter((row) => row.is_extra).length,
-    returnTrips: shipments.filter((row) => row.is_return_trip && row.return_source_active).length,
-    dispatchDone: shipments.filter(dispatcherDone).length,
-    shiftDone: shipments.filter(shiftDone).length,
-    quantity: shipments.reduce((sum, row) => sum + fullTotal(row), 0)
-  }), [shipments])
-
   async function loadLookups() {
     if (!supabase) return
     const [unitResult, loaderResult, vehicleResult, gateResult] = await Promise.all([
@@ -502,14 +497,6 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
   const dayRowsTotal = selectedRows.length
   return <div className="rc-module-content">
     <div className="rc-module-intro"><span className="rc-eyebrow">РАСПРЕДЕЛИТЕЛЬНЫЙ ЦЕНТР</span><h2>Отгрузка</h2><p>Планирование и контроль рейсов РЦ. На текущие и будущие даты строки по графику создаются автоматически при открытии дня.</p></div>
-    <div className="rc-shipment-kpis">
-      <div><span>Всего рейсов</span><strong>{monthTotals.trips}</strong><small>За выбранный месяц</small></div>
-      <div><span>Дополнительные</span><strong>{monthTotals.extra}</strong><small>Рейсы сверх графика</small></div>
-      <div><span>Возвратные</span><strong>{monthTotals.returnTrips}</strong><small>Заявки с конечной точкой РЦ</small></div>
-      <div><span>Диспетчер заполнено</span><strong>{monthTotals.dispatchDone}<i> / {monthTotals.trips}</i></strong><small>План, рейс, время, ворота и авто</small></div>
-      <div><span>Сумма по «Итого»</span><strong>{monthTotals.quantity.toLocaleString('ru-RU')}</strong><small>По всем рейсам месяца</small></div>
-    </div>
-
     <div className="rc-shipment-workspace">
       <section className="surface-card rc-calendar-card">
         <div className="rc-calendar-head"><div><h3><CalendarDays size={17}/> Календарь отгрузок</h3><p>Нажмите на дату, чтобы открыть рейсы</p></div><div className="rc-month-controls"><button className="icon-button small" onClick={() => changeMonth(-1)} title="Предыдущий месяц"><ChevronLeft size={15}/></button><strong>{monthLabel(month)}</strong><button className="icon-button small" onClick={() => changeMonth(1)} title="Следующий месяц"><ChevronRight size={15}/></button><button className="button button-secondary button-compact" onClick={() => { if (!confirmDiscardDraft()) return; const current = parseISO(todayMsk()); setMonth(new Date(current.getFullYear(), current.getMonth(), 1)); setSelectedDate(todayMsk()); setSelectedShipmentId(null); setShowExtraForm(false) }}>Сегодня</button></div></div>
@@ -547,15 +534,18 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
             const secondUnit = row.is_double_trip ? units.find((item) => item.id === row.second_business_unit_id) : null
             const active = row.id === selectedShipmentId
             return <button type="button" key={row.id} className={`rc-shipment-record ${active ? 'active' : ''}`} onClick={() => { if (row.id !== selectedShipmentId && confirmDiscardDraft()) setSelectedShipmentId(row.id) }}>
-              <span className="rc-record-status"><i className={dispatcherDone(row) ? 'complete' : 'incomplete'}/></span>
-              <span className="rc-record-main"><strong>{unit?.name || 'Бизнес-единица'} {secondUnit && <><Route size={11} className="rc-double-route-icon"/> {secondUnit.name}</>} {row.is_return_trip && <em className="rc-return-pill">Возврат</em>} {row.is_extra && <em>Доп</em>} {row.is_refrigerated && <span className="rc-refrigerated-badge" title="Рефрижератор" aria-label="Рефрижератор"><Snowflake size={11}/></span>} {row.is_not_redeemed && <em className="rc-not-redeemed-pill">Не выкуплен</em>}</strong><small>{row.is_return_trip ? `Заявка №${row.return_request_no ?? '—'} · вывоз ${row.return_transport_date ? dateShort(row.return_transport_date) : '—'}` : row.is_not_redeemed ? 'Машину не ожидаем' : `${row.trip_number ? `Рейс ${row.trip_number}` : 'Номер рейса не указан'}${row.plan_time ? ` · ${row.plan_time}` : ''}`}</small></span>
+              <span className="rc-record-status"><i title={row.is_not_redeemed ? 'Не выкуплен' : row.is_return_trip ? 'Возвратная машина' : 'Отгрузка РЦ'} className={row.is_not_redeemed ? 'cancelled' : row.is_return_trip ? 'return' : 'outbound'}/></span>
+              <span className="rc-record-main"><strong>{unit?.name || 'Бизнес-единица'} {secondUnit && <><Route size={11} className="rc-double-route-icon"/> {secondUnit.name}</>} {row.is_extra && <em>Доп</em>} {row.is_refrigerated && <span className="rc-refrigerated-badge" title="Рефрижератор" aria-label="Рефрижератор"><Snowflake size={11}/></span>} {row.is_not_redeemed && <em className="rc-not-redeemed-pill">Не выкуплен</em>}</strong><small>{row.is_return_trip ? `Заявка №${row.return_request_no ?? '—'} · вывоз ${row.return_transport_date ? dateShort(row.return_transport_date) : '—'}` : row.is_not_redeemed ? 'Машину не ожидаем' : `${row.trip_number ? `Рейс ${row.trip_number}` : 'Номер рейса не указан'}${row.plan_time ? ` · ${row.plan_time}` : ''}`}</small></span>
               <span className="rc-record-time">{normalizeTime(row.arrival_time) || '—'}</span>
               <span className="rc-record-total">{fullTotal(row)}</span>
             </button>
           }) : <div className="rc-empty-state"><CalendarDays size={22}/><strong>На эту дату рейсов пока нет</strong><span>{canCreate ? 'Сформируйте план по графику или добавьте дополнительный рейс.' : 'После формирования плана здесь появятся рейсы.'}</span></div>}
         </div>
 
-        {draft && <section className="surface-card rc-shipment-editor">
+
+      </section>
+    </div>
+    {draft && <section className="surface-card rc-shipment-editor">
           <div className="rc-editor-head"><div><span className="rc-eyebrow">КАРТОЧКА РЕЙСА</span><h3>{draft.is_double_trip ? `${units.find((unit) => unit.id === draft.business_unit_id)?.name || 'Промежуточная БЕ'} → ${units.find((unit) => unit.id === draft.second_business_unit_id)?.name || 'Конечная БЕ'}` : (units.find((unit) => unit.id === draft.business_unit_id)?.name || 'Рейс')} {draft.is_return_trip && <em className="rc-return-pill">Возврат</em>} {draft.is_double_trip && <span className="rc-double-trip-pill"><Route size={11}/> Сдвоенный</span>} {draft.is_extra && <em className="rc-extra-pill">Доп</em>} {draft.is_refrigerated && <span className="rc-refrigerated-badge" title="Рефрижератор" aria-label="Рефрижератор"><Snowflake size={12}/></span>} {draft.is_not_redeemed && <em className="rc-not-redeemed-pill">Не выкуплен</em>}</h3><p>{draft.is_return_trip ? `Заявка №${draft.return_request_no ?? '—'} · дата вывоза ${draft.return_transport_date ? dateShort(draft.return_transport_date) : '—'} · дата прибытия ${dateShort(draft.shipment_date)}` : `${draft.trip_number ? `№ ${draft.trip_number}` : 'Номер рейса не указан'} · ${dateShort(draft.shipment_date)}`}</p></div><span className="rc-total-badge">Итого: {fullTotal(draft)}</span></div>
           <div className="rc-editor-section"><div className="rc-editor-section-title"><span>01</span><strong>Данные диспетчера</strong><small>{dispatcherFields ? 'Редактирование доступно' : shiftFields ? 'Маршрут — только просмотр' : 'Только просмотр'}</small></div>
             <div className="rc-flag-actions" aria-label="Признаки рейса">
@@ -602,8 +592,6 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
           {observer && <div className="rc-readonly-note"><ShieldCheck size={15}/> Режим наблюдателя: изменения недоступны.</div>}
           {(dispatcherFields || canEditShiftData) && <div className="rc-editor-actions"><span>{draftIsDirty ? 'Есть несохранённые изменения.' : 'Все изменения сохранены.'}</span><button className="button button-primary" onClick={() => void saveShipment()} disabled={saving || !draftIsDirty}><Save size={14}/>{saving ? 'Сохраняем…' : 'Сохранить рейс'}</button></div>}
         </section>}
-      </section>
-    </div>
     {showDailyReport && <div className="rc-daily-report-overlay" role="dialog" aria-modal="true" aria-label="Итоги отгрузки за день" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowDailyReport(false) }}>
       <div className="rc-daily-report-dialog">
         <div className="rc-daily-report-toolbar"><div><strong>Итоги дня</strong><span>{dateLong(selectedDate)} · {selectedRows.length} рейсов</span></div><div><button className="button button-secondary" onClick={() => window.print()}><Printer size={14}/> Печать / сохранить PDF</button><button className="icon-button" title="Закрыть" onClick={() => setShowDailyReport(false)}><X size={16}/></button></div></div>

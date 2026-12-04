@@ -330,3 +330,97 @@ html[data-theme="dark"] .rc-calendar-day em, html[data-theme="dark"] .rc-record-
   .rc-schedule-intermediate label { min-width: 0; }
   .rc-schedule-intermediate small { padding: 0; }
 }
+
+/* PATCH-33: balanced shipment workspace and full-width editor. */
+.rc-shipment-workspace {
+  display: grid;
+  grid-template-columns: minmax(380px, .85fr) minmax(480px, 1.4fr);
+  gap: 14px;
+  align-items: stretch;
+}
+.rc-calendar-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+  box-sizing: border-box;
+}
+.rc-calendar-grid {
+  align-items: stretch;
+  grid-auto-rows: auto;
+}
+.rc-calendar-day {
+  width: 100%;
+  min-height: 0;
+  height: auto;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  padding: 7px 6px;
+  gap: 3px;
+}
+.rc-calendar-day strong,
+.rc-calendar-day small,
+.rc-calendar-day em {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rc-selected-day-panel {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  height: 100%;
+  min-height: 0;
+  gap: 11px;
+}
+.rc-day-summary { flex: 0 0 auto; }
+.rc-day-records {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.rc-day-records-head {
+  position: sticky;
+  top: -11px;
+  z-index: 2;
+  padding: 3px 0 7px;
+  background: var(--surface);
+}
+.rc-record-status i { background: #168bc5; }
+.rc-record-status i.outbound { background: #168bc5; }
+.rc-record-status i.return { background: #e6a23c; }
+.rc-record-status i.cancelled { background: #9ca3af; }
+.rc-shipment-editor {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.rc-shipment-editor .rc-editor-grid {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+@media (max-width: 1250px) {
+  .rc-shipment-workspace {
+    grid-template-columns: minmax(320px, .82fr) minmax(400px, 1.3fr);
+  }
+  .rc-shipment-editor .rc-editor-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (max-width: 950px) {
+  .rc-shipment-workspace { grid-template-columns: 1fr; }
+  .rc-calendar-card { height: auto; }
+  .rc-selected-day-panel { height: auto; }
+  .rc-day-records { flex: 0 1 auto; max-height: min(55vh, 520px); }
+  .rc-shipment-editor .rc-editor-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 620px) {
+  .rc-shipment-editor .rc-editor-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rc-calendar-day { min-height: 0; aspect-ratio: 1 / 1; }
+}
