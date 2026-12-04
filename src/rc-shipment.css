@@ -299,3 +299,29 @@ html[data-theme="dark"] .rc-calendar-day em, html[data-theme="dark"] .rc-record-
 .rc-daily-report-sheet.is-ultra-compact .rc-daily-report-table td { padding: 2px; }
 .rc-daily-report-sheet.is-ultra-compact .rc-daily-report-table td strong { font-size: 6.5px; }
 .rc-daily-report-sheet.is-ultra-compact .rc-daily-report-table td small { font-size: 5.8px; }
+
+/* Schedule route and refrigeration flags */
+.rc-schedule-unit-title small { margin-left: auto; color: var(--muted-2); font-size: 7px; font-weight: 550; }
+.rc-schedule-grid-head, .rc-schedule-grid-row { grid-template-columns: minmax(115px,1.05fr) minmax(58px,.38fr) minmax(115px,.85fr) minmax(90px,.65fr); }
+.rc-schedule-day-wrap { border-top: 1px solid var(--border); }
+.rc-schedule-day-wrap .rc-schedule-grid-row { border-top: 0; }
+.rc-schedule-flags { display: flex; align-items: center; gap: 5px; }
+.rc-schedule-flags .rc-flag-icon-button { width: 31px; height: 29px; border-radius: 7px; }
+.rc-schedule-flags .rc-flag-icon-button:disabled { cursor: default; opacity: .55; }
+.rc-schedule-intermediate { display: flex; align-items: end; gap: 10px; padding: 0 8px 8px; }
+.rc-schedule-intermediate label { display: grid; gap: 4px; min-width: 210px; color: var(--muted); font-size: 8px; font-weight: 750; }
+.rc-schedule-intermediate select { height: 30px; padding: 5px 8px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--surface); color: var(--text); font-size: 8px; }
+.rc-schedule-intermediate select:disabled { background: var(--surface-soft); color: var(--muted); }
+.rc-schedule-intermediate small { padding-bottom: 7px; color: var(--blue); font-size: 8px; font-weight: 700; }
+.rc-editor-subsection-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 13px 0 9px; padding-top: 11px; border-top: 1px solid var(--border); }
+.rc-editor-subsection-title strong { color: var(--text); font-size: 9px; font-weight: 850; }
+.rc-editor-subsection-title small { color: var(--muted-2); font-size: 7px; }
+@media (max-width: 700px) {
+  .rc-schedule-grid-head { display: none; }
+  .rc-schedule-grid-row { grid-template-columns: minmax(80px,1fr) 55px minmax(90px,1fr) auto; gap: 5px; padding: 6px 3px; }
+  .rc-schedule-flags { gap: 4px; }
+  .rc-schedule-flags .rc-flag-icon-button { width: 28px; height: 28px; }
+  .rc-schedule-intermediate { align-items: stretch; flex-direction: column; gap: 5px; padding: 0 3px 8px; }
+  .rc-schedule-intermediate label { min-width: 0; }
+  .rc-schedule-intermediate small { padding: 0; }
+}

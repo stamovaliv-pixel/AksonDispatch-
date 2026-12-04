@@ -42,7 +42,7 @@ type ShipmentRow = {
   total_quantity: number
   updated_at?: string
 }
-type ScheduleDraft = { id?: string; business_unit_id: string; weekday: number; machine_count: number; planned_time: string; is_active: boolean }
+type ScheduleDraft = { id?: string; business_unit_id: string; weekday: number; machine_count: number; planned_time: string; is_active: boolean; is_double_trip: boolean; intermediate_business_unit_id: string | null; is_refrigerated: boolean }
 
 const weekdays = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье']
 const weekShort = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
@@ -138,9 +138,10 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
     return unitA.localeCompare(unitB, 'ru') || Number(a.is_extra) - Number(b.is_extra) || (a.trip_number || '').localeCompare(b.trip_number || '', 'ru')
   }), [shipments, selectedDate, units])
   const selectedRow = useMemo(() => selectedRows.find((row) => row.id === selectedShipmentId) || null, [selectedRows, selectedShipmentId])
+  const canEditShiftData = dispatcherFields || shiftFields
   const dirtyFields = [
-    ...(dispatcherFields ? ['business_unit_id','is_double_trip','second_business_unit_id','driver_name','plan_time','trip_number','arrival_time','gate','vehicle_number','phone','is_not_redeemed'] as (keyof ShipmentRow)[] : []),
-    ...(shiftFields ? ['loading_start','loading_end','departure_time','loader_id','kdkz','im_stock','kdk','auto_fill_move'] as (keyof ShipmentRow)[] : [])
+    ...(dispatcherFields ? ['business_unit_id','is_double_trip','second_business_unit_id','driver_name','plan_time','trip_number','arrival_time','gate','vehicle_number','phone','is_not_redeemed','is_refrigerated'] as (keyof ShipmentRow)[] : []),
+    ...(canEditShiftData ? ['loading_start','loading_end','departure_time','loader_id','kdkz','im_stock','kdk','auto_fill_move'] as (keyof ShipmentRow)[] : [])
   ]
   const draftIsDirty = Boolean(draft && selectedRow && dirtyFields.some((field) => draft[field] !== selectedRow[field]))
   function confirmDiscardDraft() {
@@ -186,11 +187,13 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
     if (!supabase) return
     setScheduleLoading(true)
     const { data, error } = await supabase.from('rc_shipment_schedules')
-      .select('id,business_unit_id,weekday,machine_count,planned_time,is_active')
+      .select('id,business_unit_id,weekday,machine_count,planned_time,is_active,is_double_trip,intermediate_business_unit_id,is_refrigerated')
     if (error) onError(`Не удалось загрузить графики машин: ${error.message}`)
     else setScheduleRows((data || []).map((row: any) => ({
       id: row.id, business_unit_id: row.business_unit_id, weekday: row.weekday,
-      machine_count: row.machine_count, planned_time: row.planned_time || '', is_active: row.is_active
+      machine_count: row.machine_count, planned_time: row.planned_time || '', is_active: row.is_active,
+      is_double_trip: Boolean(row.is_double_trip), intermediate_business_unit_id: row.intermediate_business_unit_id || null,
+      is_refrigerated: Boolean(row.is_refrigerated)
     })))
     setScheduleLoading(false)
   }
@@ -322,9 +325,10 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
       payload.gate = draft.gate?.trim() || null
       payload.vehicle_number = draft.vehicle_number?.trim() || null
       payload.phone = draft.phone?.trim() || null
+      payload.is_refrigerated = Boolean(draft.is_refrigerated)
       if (!draft.is_extra) payload.is_not_redeemed = draft.is_not_redeemed
     }
-    if (shiftFields) {
+    if (canEditShiftData) {
       payload.loading_start = normalizeTime(draft.loading_start) || null
       payload.loading_end = normalizeTime(draft.loading_end) || null
       payload.departure_time = normalizeTime(draft.departure_time) || null
@@ -395,24 +399,34 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
     setReferenceSaving(false)
   }
 
-  function scheduleValue(unitId: string, weekday: number) {
+  function scheduleValue(unitId: string, weekday: number): ScheduleDraft {
     return scheduleRows.find((row) => row.business_unit_id === unitId && row.weekday === weekday)
-      || { business_unit_id: unitId, weekday, machine_count: 0, planned_time: '', is_active: true }
+      || { business_unit_id: unitId, weekday, machine_count: 0, planned_time: '', is_active: true, is_double_trip: false, intermediate_business_unit_id: null, is_refrigerated: false }
   }
   function changeSchedule(unitId: string, weekday: number, patch: Partial<ScheduleDraft>) {
     setScheduleRows((current) => {
       const existing = current.find((row) => row.business_unit_id === unitId && row.weekday === weekday)
       if (existing) return current.map((row) => row.business_unit_id === unitId && row.weekday === weekday ? { ...row, ...patch } : row)
-      return [...current, { business_unit_id: unitId, weekday, machine_count: 0, planned_time: '', is_active: true, ...patch }]
+      return [...current, { business_unit_id: unitId, weekday, machine_count: 0, planned_time: '', is_active: true, is_double_trip: false, intermediate_business_unit_id: null, is_refrigerated: false, ...patch }]
     })
   }
   async function saveSchedules() {
     if (!supabase || !canManageSchedules) return
+    const invalidDoubleRoute = units.flatMap((unit) => Array.from({ length: 7 }, (_, index) => ({ unit, row: scheduleValue(unit.id, index + 1) })))
+      .find(({ unit, row }) => row.is_double_trip
+        && (!row.intermediate_business_unit_id || row.intermediate_business_unit_id === unit.id))
+    if (invalidDoubleRoute) {
+      onError(`Для сдвоенного маршрута БЕ «${invalidDoubleRoute.unit.name}» выберите другую промежуточную БЕ.`)
+      return
+    }
     const payload = units.flatMap((unit) => Array.from({ length: 7 }, (_, index) => {
       const row = scheduleValue(unit.id, index + 1)
       return {
         business_unit_id: unit.id, weekday: index + 1, machine_count: Math.max(0, Math.min(300, Math.floor(Number(row.machine_count) || 0))),
-        planned_time: row.planned_time.trim() || null, is_active: (Number(row.machine_count) || 0) > 0, updated_by: profile.id
+        planned_time: row.planned_time.trim() || null, is_active: (Number(row.machine_count) || 0) > 0,
+        is_double_trip: Boolean(row.is_double_trip),
+        intermediate_business_unit_id: row.is_double_trip ? row.intermediate_business_unit_id : null,
+        is_refrigerated: Boolean(row.is_refrigerated), updated_by: profile.id
       }
     }))
     setScheduleSaving(true)
@@ -447,10 +461,10 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
     </div>
   </div>
 
-  if (page === 'schedules') return <div className="rc-module-content"><div className="rc-module-intro"><span className="rc-eyebrow">РАСПРЕДЕЛИТЕЛЬНЫЙ ЦЕНТР</span><h2>Графики машин</h2><p>Плановое количество машин для каждой БЕ по дням недели. Для сегодняшних и будущих дат система автоматически создаёт строки по графику при открытии дня.</p></div>
+  if (page === 'schedules') return <div className="rc-module-content"><div className="rc-module-intro"><span className="rc-eyebrow">РАСПРЕДЕЛИТЕЛЬНЫЙ ЦЕНТР</span><h2>Графики машин</h2><p>Плановое количество машин для каждой БЕ по дням недели. Для каждой БЕ и дня можно задать сдвоенный маршрут с промежуточной точкой и включить рефрижератор. План автоматически применяется при формировании будущих дат.</p></div>
     {!canManageSchedules && <div className="rc-readonly-note"><ShieldCheck size={16}/> Графики доступны для просмотра. Изменять план могут диспетчер, руководитель РЦ и администраторы.</div>}
     <section className="surface-card rc-schedule-card"><div className="rc-schedule-toolbar"><div><strong>Недельный план по БЕ</strong><small>План применяется при формировании новых дат. Уже созданные рейсы не изменяются.</small></div><button className="button button-primary" onClick={() => void saveSchedules()} disabled={!canManageSchedules || scheduleSaving || scheduleLoading || !units.length}><Save size={14}/>{scheduleSaving ? 'Сохраняем…' : 'Сохранить график'}</button></div>
-      {scheduleLoading ? <div className="rc-loading"><RefreshCw size={17}/> Загружаем графики…</div> : !units.length ? <div className="rc-empty-state">В справочнике пока нет активных бизнес-единиц.</div> : <div className="rc-schedule-units">{units.map((unit) => <div className="rc-schedule-unit" key={unit.id}><div className="rc-schedule-unit-title"><strong>{unit.name}</strong><span>{unit.code}</span></div><div className="rc-schedule-grid"><div className="rc-schedule-grid-head"><span>День недели</span><span>Машин</span><span>Плановое время</span></div>{weekdays.map((day, index) => { const row = scheduleValue(unit.id, index + 1); return <div className="rc-schedule-grid-row" key={day}><strong>{day}</strong><input aria-label={`${unit.name}: машин в ${day}`} type="number" min="0" max="300" step="1" value={row.machine_count} disabled={!canManageSchedules} onChange={(e) => changeSchedule(unit.id, index + 1, { machine_count: Number(e.target.value) || 0, is_active: true })}/><input aria-label={`${unit.name}: плановое время в ${day}`} type="text" placeholder="к 19:00" value={row.planned_time} maxLength={80} disabled={!canManageSchedules} onChange={(e) => changeSchedule(unit.id, index + 1, { planned_time: e.target.value })}/></div>})}</div></div>)}</div>}
+      {scheduleLoading ? <div className="rc-loading"><RefreshCw size={17}/> Загружаем графики…</div> : !units.length ? <div className="rc-empty-state">В справочнике пока нет активных бизнес-единиц.</div> : <div className="rc-schedule-units">{units.map((unit) => <div className="rc-schedule-unit" key={unit.id}><div className="rc-schedule-unit-title"><strong>{unit.name}</strong><span>{unit.code}</span><small>БЕ — конечная точка маршрута</small></div><div className="rc-schedule-grid"><div className="rc-schedule-grid-head"><span>День недели</span><span>Машин</span><span>Плановое время</span><span>Признаки</span></div>{weekdays.map((day, index) => { const row = scheduleValue(unit.id, index + 1); return <div className="rc-schedule-day-wrap" key={day}><div className="rc-schedule-grid-row"><strong>{day}</strong><input aria-label={`${unit.name}: машин в ${day}`} type="number" min="0" max="300" step="1" value={row.machine_count} disabled={!canManageSchedules} onChange={(e) => changeSchedule(unit.id, index + 1, { machine_count: Number(e.target.value) || 0, is_active: true })}/><input aria-label={`${unit.name}: плановое время в ${day}`} type="text" placeholder="к 19:00" value={row.planned_time} maxLength={80} disabled={!canManageSchedules} onChange={(e) => changeSchedule(unit.id, index + 1, { planned_time: e.target.value })}/><div className="rc-schedule-flags"><button type="button" className={`rc-flag-icon-button rc-flag-double-trip ${row.is_double_trip ? 'is-active' : ''}`} title={row.is_double_trip ? 'Отключить сдвоенный маршрут' : 'Настроить сдвоенный маршрут'} aria-label={`Сдвоенный маршрут: ${unit.name}, ${day}`} aria-pressed={row.is_double_trip} disabled={!canManageSchedules} onClick={() => changeSchedule(unit.id, index + 1, { is_double_trip: !row.is_double_trip, intermediate_business_unit_id: row.is_double_trip ? null : row.intermediate_business_unit_id })}><Route size={16}/></button><button type="button" className={`rc-flag-icon-button rc-flag-refrigerated ${row.is_refrigerated ? 'is-active' : ''}`} title={row.is_refrigerated ? 'Отключить рефрижератор' : 'Включить рефрижератор'} aria-label={`Рефрижератор: ${unit.name}, ${day}`} aria-pressed={row.is_refrigerated} disabled={!canManageSchedules} onClick={() => changeSchedule(unit.id, index + 1, { is_refrigerated: !row.is_refrigerated })}><Snowflake size={16}/></button></div></div>{row.is_double_trip && <div className="rc-schedule-intermediate"><label>Промежуточная БЕ (откуда едет машина)<select value={row.intermediate_business_unit_id || ''} disabled={!canManageSchedules} onChange={(e) => changeSchedule(unit.id, index + 1, { intermediate_business_unit_id: e.target.value || null })}><option value="">Выберите промежуточную БЕ</option>{units.filter((candidate) => candidate.id !== unit.id).map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.code} · {candidate.name}</option>)}</select></label><small>Маршрут: {row.intermediate_business_unit_id ? `${units.find((candidate) => candidate.id === row.intermediate_business_unit_id)?.name || 'Промежуточная БЕ'} → ${unit.name}` : `… → ${unit.name}`}</small></div>}</div>})}</div></div>)}</div>}
     </section>
   </div>
 
@@ -509,11 +523,14 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
 
         {draft && <section className="surface-card rc-shipment-editor">
           <div className="rc-editor-head"><div><span className="rc-eyebrow">КАРТОЧКА РЕЙСА</span><h3>{draft.is_double_trip ? `${units.find((unit) => unit.id === draft.business_unit_id)?.name || 'Промежуточная БЕ'} → ${units.find((unit) => unit.id === draft.second_business_unit_id)?.name || 'Конечная БЕ'}` : (units.find((unit) => unit.id === draft.business_unit_id)?.name || 'Рейс')} {draft.is_double_trip && <span className="rc-double-trip-pill"><Route size={11}/> Сдвоенный</span>} {draft.is_extra && <em className="rc-extra-pill">Доп</em>} {draft.is_refrigerated && <span className="rc-refrigerated-badge" title="Рефрижератор" aria-label="Рефрижератор"><Snowflake size={12}/></span>} {draft.is_not_redeemed && <em className="rc-not-redeemed-pill">Не выкуплен</em>}</h3><p>{draft.trip_number ? `№ ${draft.trip_number}` : 'Номер рейса не указан'} · {dateShort(draft.shipment_date)}</p></div><span className="rc-total-badge">Итого: {fullTotal(draft)}</span></div>
-          <div className="rc-editor-section"><div className="rc-editor-section-title"><span>01</span><strong>Данные диспетчера</strong><small>{dispatcherFields ? 'Редактирование доступно' : 'Только просмотр'}</small></div>
+          <div className="rc-editor-section"><div className="rc-editor-section-title"><span>01</span><strong>Данные диспетчера</strong><small>{dispatcherFields ? 'Редактирование доступно' : shiftFields ? 'Маршрут — только просмотр' : 'Только просмотр'}</small></div>
             <div className="rc-flag-actions" aria-label="Признаки рейса">
               {!draft.is_extra && (dispatcherFields
                 ? <button type="button" className={`rc-flag-icon-button rc-flag-not-redeemed ${draft.is_not_redeemed ? 'is-active' : ''}`} title={draft.is_not_redeemed ? 'Снять отметку «Не выкуплен»' : 'Отметить: не выкуплен, машину не ожидаем'} aria-label="Не выкуплен — машину не ожидаем" aria-pressed={draft.is_not_redeemed} onClick={() => updateDraft('is_not_redeemed', !draft.is_not_redeemed)}><Ban size={17}/></button>
                 : draft.is_not_redeemed && <span className="rc-flag-icon-button is-active is-readonly rc-flag-not-redeemed" title="Не выкуплен — машину не ожидаем" aria-label="Не выкуплен — машину не ожидаем"><Ban size={17}/></span>)}
+              {dispatcherFields
+                ? <button type="button" className={`rc-flag-icon-button rc-flag-refrigerated ${draft.is_refrigerated ? 'is-active' : ''}`} title={draft.is_refrigerated ? 'Отключить рефрижератор' : 'Включить рефрижератор'} aria-label="Рефрижератор" aria-pressed={draft.is_refrigerated} onClick={() => updateDraft('is_refrigerated', !draft.is_refrigerated)}><Snowflake size={17}/></button>
+                : draft.is_refrigerated && <span className="rc-flag-icon-button is-active is-readonly rc-flag-refrigerated" title="Рефрижератор" aria-label="Рефрижератор"><Snowflake size={17}/></span>}
               {dispatcherFields
                 ? <button type="button" className={`rc-flag-icon-button rc-flag-double-trip ${draft.is_double_trip ? 'is-active' : ''}`} title={draft.is_double_trip ? 'Отключить сдвоенный рейс' : 'Включить сдвоенный рейс'} aria-label="Сдвоенный рейс" aria-pressed={draft.is_double_trip} onClick={() => setDraft((current) => current ? { ...current, is_double_trip: !current.is_double_trip, second_business_unit_id: current.is_double_trip ? null : current.second_business_unit_id } : current)}><Route size={17}/></button>
                 : draft.is_double_trip && <span className="rc-flag-icon-button is-active is-readonly rc-flag-double-trip" title="Сдвоенный рейс" aria-label="Сдвоенный рейс"><Route size={17}/></span>}
@@ -534,23 +551,22 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
               </div>}
               {!dispatcherFields && <><label className="rc-field">Номер автомобиля (K)<input value={draft.vehicle_number || ''} disabled/></label><label className="rc-field">Номер телефона (L)<input value={draft.phone || ''} disabled/></label><label className="rc-field">ФИО водителя<input value={draft.driver_name || ''} disabled/></label></>}
             </div>
-          </div>
-          <div className="rc-editor-section"><div className="rc-editor-section-title"><span>02</span><strong>Работа старшего смены</strong><small>{shiftFields ? 'Редактирование доступно' : 'Только просмотр'}</small></div>
+            <div className="rc-editor-subsection-title"><strong>Данные отгрузки</strong><small>{canEditShiftData ? 'Редактируют диспетчер и старший смены' : 'Только просмотр'}</small></div>
             <div className="rc-editor-grid">
-              <label className="rc-field">Начало загрузки (F)<input type="time" value={normalizeTime(draft.loading_start)} disabled={!shiftFields} onChange={(e) => updateDraft('loading_start', e.target.value || null)}/></label>
-              <label className="rc-field">Окончание загрузки (G)<input type="time" value={normalizeTime(draft.loading_end)} disabled={!shiftFields} onChange={(e) => updateDraft('loading_end', e.target.value || null)}/></label>
-              <label className="rc-field">Убытие (H)<input type="time" value={normalizeTime(draft.departure_time)} disabled={!shiftFields} onChange={(e) => updateDraft('departure_time', e.target.value || null)}/></label>
-              <label className="rc-field">Грузчик (J)<select value={draft.loader_id || ''} disabled={!shiftFields} onChange={(e) => updateDraft('loader_id', e.target.value || null)}><option value="">Не выбран</option>{loaders.filter((loader) => loader.is_active || loader.id === draft.loader_id).map((loader) => <option key={loader.id} value={loader.id}>{loader.full_name}{!loader.is_active ? ' · Неактивен' : ''}</option>)}</select></label>
-              <label className="rc-field">КДКЗ (M)<input type="number" min="0" step="1" value={num(draft.kdkz)} disabled={!shiftFields} onChange={(e) => updateDraft('kdkz', e.target.value === '' ? null : Math.max(0, Math.floor(Number(e.target.value))))}/></label>
-              <label className="rc-field">ИМ сток (N)<input type="number" min="0" step="1" value={num(draft.im_stock)} disabled={!shiftFields} onChange={(e) => updateDraft('im_stock', e.target.value === '' ? null : Math.max(0, Math.floor(Number(e.target.value))))}/></label>
+              <label className="rc-field">Начало загрузки (F)<input type="time" value={normalizeTime(draft.loading_start)} disabled={!canEditShiftData} onChange={(e) => updateDraft('loading_start', e.target.value || null)}/></label>
+              <label className="rc-field">Окончание загрузки (G)<input type="time" value={normalizeTime(draft.loading_end)} disabled={!canEditShiftData} onChange={(e) => updateDraft('loading_end', e.target.value || null)}/></label>
+              <label className="rc-field">Убытие (H)<input type="time" value={normalizeTime(draft.departure_time)} disabled={!canEditShiftData} onChange={(e) => updateDraft('departure_time', e.target.value || null)}/></label>
+              <label className="rc-field">Грузчик (J)<select value={draft.loader_id || ''} disabled={!canEditShiftData} onChange={(e) => updateDraft('loader_id', e.target.value || null)}><option value="">Не выбран</option>{loaders.filter((loader) => loader.is_active || loader.id === draft.loader_id).map((loader) => <option key={loader.id} value={loader.id}>{loader.full_name}{!loader.is_active ? ' · Неактивен' : ''}</option>)}</select></label>
+              <label className="rc-field">КДКЗ (M)<input type="number" min="0" step="1" value={num(draft.kdkz)} disabled={!canEditShiftData} onChange={(e) => updateDraft('kdkz', e.target.value === '' ? null : Math.max(0, Math.floor(Number(e.target.value))))}/></label>
+              <label className="rc-field">ИМ сток (N)<input type="number" min="0" step="1" value={num(draft.im_stock)} disabled={!canEditShiftData} onChange={(e) => updateDraft('im_stock', e.target.value === '' ? null : Math.max(0, Math.floor(Number(e.target.value))))}/></label>
               <div className="rc-field rc-calculated-field"><span>Итого (O)</span><strong>{moneylessTotal(draft)}</strong><small>КДКЗ + ИМ сток</small></div>
-              <label className="rc-field">КДК (P)<input type="number" min="0" step="1" value={num(draft.kdk)} disabled={!shiftFields} onChange={(e) => updateDraft('kdk', e.target.value === '' ? null : Math.max(0, Math.floor(Number(e.target.value))))}/></label>
-              <label className="rc-field">Автополнение / перемещение (Q)<input type="number" min="0" step="1" value={num(draft.auto_fill_move)} disabled={!shiftFields} onChange={(e) => updateDraft('auto_fill_move', e.target.value === '' ? null : Math.max(0, Math.floor(Number(e.target.value))))}/></label>
+              <label className="rc-field">КДК (P)<input type="number" min="0" step="1" value={num(draft.kdk)} disabled={!canEditShiftData} onChange={(e) => updateDraft('kdk', e.target.value === '' ? null : Math.max(0, Math.floor(Number(e.target.value))))}/></label>
+              <label className="rc-field">Автополнение / перемещение (Q)<input type="number" min="0" step="1" value={num(draft.auto_fill_move)} disabled={!canEditShiftData} onChange={(e) => updateDraft('auto_fill_move', e.target.value === '' ? null : Math.max(0, Math.floor(Number(e.target.value))))}/></label>
               <div className="rc-field rc-calculated-field rc-calculated-primary"><span>Итого (R)</span><strong>{fullTotal(draft)}</strong><small>O + КДК + автополнение / перемещение</small></div>
             </div>
           </div>
           {observer && <div className="rc-readonly-note"><ShieldCheck size={15}/> Режим наблюдателя: изменения недоступны.</div>}
-          {(dispatcherFields || shiftFields) && <div className="rc-editor-actions"><span>{draftIsDirty ? 'Есть несохранённые изменения.' : 'Все изменения сохранены.'}</span><button className="button button-primary" onClick={() => void saveShipment()} disabled={saving || !draftIsDirty}><Save size={14}/>{saving ? 'Сохраняем…' : 'Сохранить рейс'}</button></div>}
+          {(dispatcherFields || canEditShiftData) && <div className="rc-editor-actions"><span>{draftIsDirty ? 'Есть несохранённые изменения.' : 'Все изменения сохранены.'}</span><button className="button button-primary" onClick={() => void saveShipment()} disabled={saving || !draftIsDirty}><Save size={14}/>{saving ? 'Сохраняем…' : 'Сохранить рейс'}</button></div>}
         </section>}
       </section>
     </div>
