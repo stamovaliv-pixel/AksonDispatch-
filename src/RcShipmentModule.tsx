@@ -502,7 +502,6 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
       <div className="rc-day-summary-main">
         <div className="rc-day-title">
           <div><span className="rc-eyebrow">ВЫБРАННАЯ ДАТА</span><h3>{dateLong(selectedDate)}</h3></div>
-          <span className="rc-day-total">{dayRowsTotal} <small>рейсов</small></span>
         </div>
         <div className="rc-day-actions">
           {canCreate && <button className="button button-secondary" onClick={() => void generatePlan()} disabled={generating}><CalendarDays size={14}/>{generating ? 'Формируем…' : 'Сформировать план'}</button>}
