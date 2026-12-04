@@ -379,7 +379,7 @@ html[data-theme="dark"] .rc-calendar-day em, html[data-theme="dark"] .rc-record-
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior: auto;
 }
 .rc-day-records-head {
   position: sticky;
@@ -423,4 +423,132 @@ html[data-theme="dark"] .rc-calendar-day em, html[data-theme="dark"] .rc-record-
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .rc-calendar-day { min-height: 0; aspect-ratio: 1 / 1; }
+}
+
+
+/* PATCH-34: full-width selected date header, compact calendar status icons, natural scroll chaining. */
+.rc-day-summary-header {
+  display: grid;
+  gap: 12px;
+  padding: 15px 17px;
+}
+.rc-day-summary-main {
+  display: grid;
+  grid-template-columns: minmax(260px, .85fr) minmax(0, 1.7fr);
+  align-items: center;
+  gap: 18px;
+}
+.rc-day-summary-header .rc-day-title {
+  min-width: 0;
+  justify-content: flex-start;
+  gap: 20px;
+}
+.rc-day-summary-header .rc-day-title h3 { white-space: nowrap; }
+.rc-day-summary-header .rc-day-actions {
+  justify-content: flex-end;
+  align-items: center;
+  margin-top: 0;
+}
+.rc-day-summary-header .rc-day-actions .button { min-height: 34px; }
+.rc-day-summary-header .rc-day-kpis { margin-top: 0; }
+.rc-shipment-workspace { align-items: stretch; }
+.rc-selected-day-panel { height: 100%; min-height: 0; }
+.rc-day-records {
+  height: 100%;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  /* Let wheel/touch scrolling chain to the page when this list fits or reaches an edge. */
+  overscroll-behavior: auto;
+  touch-action: pan-y;
+}
+.rc-calendar-day {
+  align-items: stretch;
+  justify-content: flex-start;
+  padding: 5px 5px;
+  gap: 3px;
+}
+.rc-calendar-day-top {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+}
+.rc-calendar-day-count {
+  min-width: 13px;
+  height: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 3px;
+  border-radius: 5px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 7px;
+  line-height: 1;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.rc-calendar-indicators {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  align-items: center;
+  gap: 3px 4px;
+  margin-top: 2px;
+}
+.rc-calendar-indicator {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 1px 2px;
+  border-radius: 4px;
+  line-height: 1;
+}
+.rc-calendar-indicator svg { width: 9px; height: 9px; flex: 0 0 auto; }
+.rc-calendar-indicator b { font-size: 7px; font-weight: 850; font-variant-numeric: tabular-nums; }
+.rc-indicator-outbound { color: #168bc5 !important; }
+.rc-indicator-complete { color: #20a36c !important; }
+.rc-indicator-extra { color: #c78a25 !important; }
+.rc-indicator-cancelled { color: #929ba6 !important; }
+.rc-indicator-refrigerated { color: #168bc5 !important; }
+.rc-indicator-double { color: #7663c7 !important; }
+.rc-indicator-return { color: #d58c2f !important; }
+.rc-calendar-legend {
+  gap: 8px 13px;
+  align-items: center;
+}
+.rc-calendar-legend span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.rc-calendar-legend svg { flex: 0 0 auto; }
+@media (max-width: 1250px) {
+  .rc-day-summary-main { grid-template-columns: minmax(220px, .75fr) minmax(0, 1.4fr); gap: 12px; }
+  .rc-day-summary-header .rc-day-actions { gap: 5px; }
+  .rc-day-summary-header .rc-day-actions .button { padding-left: 8px; padding-right: 8px; }
+}
+@media (max-width: 950px) {
+  .rc-day-summary-main { grid-template-columns: 1fr; gap: 10px; }
+  .rc-day-summary-header .rc-day-actions { justify-content: flex-start; }
+  .rc-selected-day-panel { height: auto; }
+  .rc-day-records { height: auto; max-height: min(55vh, 520px); }
+}
+@media (max-width: 620px) {
+  .rc-day-summary-header { padding: 11px; }
+  .rc-day-summary-header .rc-day-title { flex-wrap: wrap; gap: 8px; }
+  .rc-day-summary-header .rc-day-title h3 { white-space: normal; font-size: 13px; }
+  .rc-day-summary-header .rc-day-actions { justify-content: flex-start; }
+  .rc-day-summary-header .rc-day-actions .button { flex: 1 1 calc(50% - 5px); justify-content: center; }
+  .rc-day-summary-header .rc-day-kpis { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .rc-calendar-day { padding: 4px 3px; gap: 2px; }
+  .rc-calendar-indicators { gap: 2px; margin-top: 1px; }
+  .rc-calendar-indicator { gap: 1px; padding: 1px; }
+  .rc-calendar-indicator svg { width: 8px; height: 8px; }
+  .rc-calendar-indicator b { font-size: 6px; }
+  .rc-calendar-day-count { min-width: 12px; height: 12px; font-size: 6px; }
+  .rc-calendar-legend { gap: 6px 9px; }
 }

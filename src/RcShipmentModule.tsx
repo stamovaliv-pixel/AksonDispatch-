@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle, Ban, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight,
   ClipboardList, Clock3, Copy, Download, FileClock, Plus, Printer, RefreshCw, Route, Save, Settings2,
-  ShieldCheck, Snowflake, Truck, Users, Warehouse, X
+  ShieldCheck, Snowflake, Truck, Undo2, Users, Warehouse, X
 } from 'lucide-react'
 import { supabase } from './lib/supabase'
 
@@ -497,6 +497,29 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
   const dayRowsTotal = selectedRows.length
   return <div className="rc-module-content">
     <div className="rc-module-intro"><span className="rc-eyebrow">РАСПРЕДЕЛИТЕЛЬНЫЙ ЦЕНТР</span><h2>Отгрузка</h2><p>Планирование и контроль рейсов РЦ. На текущие и будущие даты строки по графику создаются автоматически при открытии дня.</p></div>
+
+    <section className="surface-card rc-day-summary rc-day-summary-header">
+      <div className="rc-day-summary-main">
+        <div className="rc-day-title">
+          <div><span className="rc-eyebrow">ВЫБРАННАЯ ДАТА</span><h3>{dateLong(selectedDate)}</h3></div>
+          <span className="rc-day-total">{dayRowsTotal} <small>рейсов</small></span>
+        </div>
+        <div className="rc-day-actions">
+          {canCreate && <button className="button button-secondary" onClick={() => void generatePlan()} disabled={generating}><CalendarDays size={14}/>{generating ? 'Формируем…' : 'Сформировать план'}</button>}
+          <button className="button button-secondary" onClick={() => { if (confirmDiscardDraft()) void loadShipments() }} disabled={loading}><RefreshCw size={14}/>{loading ? 'Обновление…' : 'Обновить'}</button>
+          {canCreate && <button className="button button-primary" onClick={() => { if (showExtraForm) setExtraRefrigerated(false); setShowExtraForm((v) => !v) }}><Plus size={14}/> Добавить «Доп»</button>}
+          <button className="button button-secondary" onClick={() => setShowDailyReport(true)} disabled={!selectedRows.length}><ClipboardList size={14}/> Итоги дня</button>
+        </div>
+      </div>
+      {showExtraForm && <div className="rc-extra-form"><label>Бизнес-единица<select value={extraUnitId} onChange={(e) => setExtraUnitId(e.target.value)}><option value="">Выберите БЕ</option>{units.map((unit) => <option key={unit.id} value={unit.id}>{unit.code} · {unit.name}</option>)}</select></label><label>Плановое время / условие<input value={extraPlanTime} onChange={(e) => setExtraPlanTime(e.target.value)} placeholder="Например, к 19:00" maxLength={80}/></label><button type="button" className={`rc-flag-icon-button rc-flag-refrigerated ${extraRefrigerated ? 'is-active' : ''}`} title={extraRefrigerated ? 'Рефрижератор включён' : 'Включить рефрижератор'} aria-label="Рефрижератор" aria-pressed={extraRefrigerated} onClick={() => setExtraRefrigerated((value) => !value)}><Snowflake size={17}/></button><button className="button button-primary" onClick={() => void addExtra()} disabled={generating || !extraUnitId}>Создать рейс</button><button className="button button-secondary" onClick={() => { setShowExtraForm(false); setExtraRefrigerated(false) }}>Отмена</button></div>}
+      <div className="rc-day-kpis">
+        <div><span>Заполнено диспетчером</span><strong>{selectedRows.filter(dispatcherDone).length}/{dayRowsTotal}</strong></div>
+        <div><span>Заполнено старшим смены</span><strong>{selectedRows.filter(shiftDone).length}/{dayRowsTotal}</strong></div>
+        <div><span>Доп</span><strong>{selectedRows.filter((row) => row.is_extra).length}</strong></div>
+        <div><span>Возвратные машины</span><strong>{selectedRows.filter((row) => row.is_return_trip).length}</strong></div>
+      </div>
+    </section>
+
     <div className="rc-shipment-workspace">
       <section className="surface-card rc-calendar-card">
         <div className="rc-calendar-head"><div><h3><CalendarDays size={17}/> Календарь отгрузок</h3><p>Нажмите на дату, чтобы открыть рейсы</p></div><div className="rc-month-controls"><button className="icon-button small" onClick={() => changeMonth(-1)} title="Предыдущий месяц"><ChevronLeft size={15}/></button><strong>{monthLabel(month)}</strong><button className="icon-button small" onClick={() => changeMonth(1)} title="Следующий месяц"><ChevronRight size={15}/></button><button className="button button-secondary button-compact" onClick={() => { if (!confirmDiscardDraft()) return; const current = parseISO(todayMsk()); setMonth(new Date(current.getFullYear(), current.getMonth(), 1)); setSelectedDate(todayMsk()); setSelectedShipmentId(null); setShowExtraForm(false) }}>Сегодня</button></div></div>
@@ -505,6 +528,7 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
           const date = toISO(day)
           const isCurrentMonth = day.getMonth() === month.getMonth()
           const rows = dayRows(date)
+          const outbound = rows.filter((row) => !row.is_return_trip && !row.is_not_redeemed).length
           const extras = rows.filter((row) => row.is_extra).length
           const notRedeemed = rows.filter((row) => row.is_not_redeemed).length
           const refrigerated = rows.filter((row) => row.is_refrigerated).length
@@ -513,20 +537,30 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
           const complete = rows.filter(dispatcherDone).length
           const isSelected = date === selectedDate
           return <button type="button" key={date} className={`rc-calendar-day ${!isCurrentMonth ? 'outside' : ''} ${isSelected ? 'selected' : ''} ${date === todayMsk() ? 'today' : ''}`} onClick={() => { if (date === selectedDate || !confirmDiscardDraft()) return; if (!isCurrentMonth) setMonth(new Date(day.getFullYear(), day.getMonth(), 1)); setSelectedDate(date); setSelectedShipmentId(null); setShowExtraForm(false) }}>
-            <span className="rc-calendar-day-number">{day.getDate()}</span>
-            {rows.length ? <><strong>{rows.length} {rows.length === 1 ? 'рейс' : rows.length < 5 ? 'рейса' : 'рейсов'}</strong><small>{complete}/{rows.length} заполнено</small>{extras > 0 && <em>Доп: {extras}</em>}{notRedeemed > 0 && <em className="rc-calendar-not-redeemed">Не выкуплен: {notRedeemed}</em>}{refrigerated > 0 && <em className="rc-calendar-refrigerated"><Snowflake size={9}/> {refrigerated}</em>}{doubleTrips > 0 && <em className="rc-calendar-double-trip" title="Сдвоенные маршруты"><Route size={9}/> Сдвоенных: {doubleTrips}</em>}{returnTrips > 0 && <em className="rc-calendar-return-trip" title="Возвратные машины из транспортной логистики">↩ Возврат: {returnTrips}</em>}</> : <small className="rc-calendar-no-plan">Нет плана</small>}
+            <span className="rc-calendar-day-top"><span className="rc-calendar-day-number">{day.getDate()}</span>{rows.length > 0 && <span className="rc-calendar-day-count" title={`${rows.length} рейсов`}>{rows.length}</span>}</span>
+            {rows.length > 0 && <span className="rc-calendar-indicators" aria-label={`Рейсов: ${rows.length}`}>
+              {outbound > 0 && <span className="rc-calendar-indicator rc-indicator-outbound" title={`Отгрузка РЦ: ${outbound}`}><Truck size={10}/><b>{outbound}</b></span>}
+              {complete > 0 && <span className="rc-calendar-indicator rc-indicator-complete" title={`Данные диспетчера внесены: ${complete}`}><CheckCircle2 size={10}/><b>{complete}</b></span>}
+              {extras > 0 && <span className="rc-calendar-indicator rc-indicator-extra" title={`Дополнительные рейсы: ${extras}`}><Plus size={10}/><b>{extras}</b></span>}
+              {notRedeemed > 0 && <span className="rc-calendar-indicator rc-indicator-cancelled" title={`Не выкуплен: ${notRedeemed}`}><Ban size={10}/><b>{notRedeemed}</b></span>}
+              {refrigerated > 0 && <span className="rc-calendar-indicator rc-indicator-refrigerated" title={`Рефрижератор: ${refrigerated}`}><Snowflake size={10}/><b>{refrigerated}</b></span>}
+              {doubleTrips > 0 && <span className="rc-calendar-indicator rc-indicator-double" title={`Сдвоенные маршруты: ${doubleTrips}`}><Route size={10}/><b>{doubleTrips}</b></span>}
+              {returnTrips > 0 && <span className="rc-calendar-indicator rc-indicator-return" title={`Возвратные машины: ${returnTrips}`}><Undo2 size={10}/><b>{returnTrips}</b></span>}
+            </span>}
           </button>
         })}</div>
-        <div className="rc-calendar-legend"><span><i className="rc-legend-dot rc-dot-complete"/> Данные диспетчера внесены</span><span><i className="rc-legend-dot rc-dot-extra"/> Дополнительный рейс</span><span><i className="rc-legend-dot rc-dot-not-redeemed"/> Не выкуплен</span><span><Snowflake size={10}/> Рефрижератор</span><span><Route size={10}/> Сдвоенный маршрут</span><span>↩ Возвратная машина</span></div>
+        <div className="rc-calendar-legend">
+          <span className="rc-indicator-outbound"><Truck size={11}/> Отгрузка РЦ</span>
+          <span className="rc-indicator-complete"><CheckCircle2 size={11}/> Данные диспетчера внесены</span>
+          <span className="rc-indicator-extra"><Plus size={11}/> Дополнительный рейс</span>
+          <span className="rc-indicator-cancelled"><Ban size={11}/> Не выкуплен</span>
+          <span className="rc-indicator-refrigerated"><Snowflake size={11}/> Рефрижератор</span>
+          <span className="rc-indicator-double"><Route size={11}/> Сдвоенный маршрут</span>
+          <span className="rc-indicator-return"><Undo2 size={11}/> Возвратная машина</span>
+        </div>
       </section>
 
       <section className="rc-selected-day-panel">
-        <div className="surface-card rc-day-summary"><div className="rc-day-title"><div><span className="rc-eyebrow">ВЫБРАННАЯ ДАТА</span><h3>{dateLong(selectedDate)}</h3></div><span className="rc-day-total">{dayRowsTotal} <small>рейсов</small></span></div>
-          <div className="rc-day-actions">{canCreate && <button className="button button-secondary" onClick={() => void generatePlan()} disabled={generating}><CalendarDays size={14}/>{generating ? 'Формируем…' : 'Сформировать план'}</button>}<button className="button button-secondary" onClick={() => { if (confirmDiscardDraft()) void loadShipments() }} disabled={loading}><RefreshCw size={14}/>{loading ? 'Обновление…' : 'Обновить'}</button>{canCreate && <button className="button button-primary" onClick={() => { if (showExtraForm) setExtraRefrigerated(false); setShowExtraForm((v) => !v) }}><Plus size={14}/> Добавить «Доп»</button>}<button className="button button-secondary" onClick={() => setShowDailyReport(true)} disabled={!selectedRows.length}><ClipboardList size={14}/> Итоги дня</button></div>
-          {showExtraForm && <div className="rc-extra-form"><label>Бизнес-единица<select value={extraUnitId} onChange={(e) => setExtraUnitId(e.target.value)}><option value="">Выберите БЕ</option>{units.map((unit) => <option key={unit.id} value={unit.id}>{unit.code} · {unit.name}</option>)}</select></label><label>Плановое время / условие<input value={extraPlanTime} onChange={(e) => setExtraPlanTime(e.target.value)} placeholder="Например, к 19:00" maxLength={80}/></label><button type="button" className={`rc-flag-icon-button rc-flag-refrigerated ${extraRefrigerated ? 'is-active' : ''}`} title={extraRefrigerated ? 'Рефрижератор включён' : 'Включить рефрижератор'} aria-label="Рефрижератор" aria-pressed={extraRefrigerated} onClick={() => setExtraRefrigerated((value) => !value)}><Snowflake size={17}/></button><button className="button button-primary" onClick={() => void addExtra()} disabled={generating || !extraUnitId}>Создать рейс</button><button className="button button-secondary" onClick={() => { setShowExtraForm(false); setExtraRefrigerated(false) }}>Отмена</button></div>}
-          <div className="rc-day-kpis"><div><span>Заполнено диспетчером</span><strong>{selectedRows.filter(dispatcherDone).length}/{dayRowsTotal}</strong></div><div><span>Заполнено старшим смены</span><strong>{selectedRows.filter(shiftDone).length}/{dayRowsTotal}</strong></div><div><span>Доп</span><strong>{selectedRows.filter((row) => row.is_extra).length}</strong></div><div><span>Возвратные машины</span><strong>{selectedRows.filter((row) => row.is_return_trip).length}</strong></div></div>
-        </div>
-
         <div className="rc-day-records">
           <div className="rc-day-records-head"><strong>Рейсы выбранного дня</strong><span>{loading ? 'Обновление…' : `${dayRowsTotal} записей`}</span></div>
           {loading ? <div className="rc-loading"><RefreshCw size={16}/> Загружаем отгрузку…</div> : selectedRows.length ? selectedRows.map((row) => {
@@ -541,8 +575,6 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
             </button>
           }) : <div className="rc-empty-state"><CalendarDays size={22}/><strong>На эту дату рейсов пока нет</strong><span>{canCreate ? 'Сформируйте план по графику или добавьте дополнительный рейс.' : 'После формирования плана здесь появятся рейсы.'}</span></div>}
         </div>
-
-
       </section>
     </div>
     {draft && <section className="surface-card rc-shipment-editor">
