@@ -1259,7 +1259,7 @@ function App() {
       <aside className={`sidebar ${sidebarOpen ? 'sidebar-open' : ''}`}>
         <div className="sidebar-caption">РАЗДЕЛЫ МОДУЛЯ</div>
         <nav className="side-nav">
-          {navItems.filter((item) => (profile.role !== 'utz' && profile.role !== 'customer' || item.key !== 'overview') && (!item.admin || isAdmin || isSuperAdmin) && (!item.staff || canViewStaffPages) && (!item.journal || canAccessStatisticsJournal(profile))).map((item) => {
+          {navItems.filter((item) => (profile.role !== 'utz' && profile.role !== 'customer' || item.key !== 'overview') && !((profile.role === 'dispatcher' || profile.role === 'admin') && item.key === 'calendar') && (!item.admin || isAdmin || isSuperAdmin) && (!item.staff || canViewStaffPages) && (!item.journal || canAccessStatisticsJournal(profile))).map((item) => {
             const Icon = item.icon
             return <button key={item.key} className={`nav-link ${view === item.key ? 'active' : ''}`} onClick={() => { setView(item.key); setSidebarOpen(false); setError(''); setNotice('') }}><Icon size={18} /><span>{item.label}</span>{item.key === 'requests' && activeRequests.length > 0 && <em>{activeRequests.length}</em>}</button>
           })}
