@@ -130,9 +130,10 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
   const rangeEnd = toISO(monthEnd)
   const monthDays = useMemo(() => {
     const offset = (monthStart.getDay() + 6) % 7
-    // Keep a stable six-week calendar so the calendar panel and its day list
-    // retain the same dimensions when switching between months.
-    const count = 42
+    const daysInMonth = monthEnd.getDate()
+    // Show five calendar weeks by default. Add a full sixth row only when
+    // the first weekday offset plus the days in this month exceed 35 cells.
+    const count = offset + daysInMonth > 35 ? 42 : 35
     return Array.from({ length: count }, (_, i) => {
       const day = new Date(monthStart)
       day.setDate(1 - offset + i)
