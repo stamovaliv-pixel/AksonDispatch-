@@ -613,11 +613,13 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
               <label className="rc-field">Окончание загрузки (G)<input type="time" value={normalizeTime(draft.loading_end)} disabled={!canEditShiftData} onChange={(e) => updateDraft('loading_end', e.target.value || null)}/></label>
               <label className="rc-field">Убытие (H)<input type="time" value={normalizeTime(draft.departure_time)} disabled={!canEditShiftData} onChange={(e) => updateDraft('departure_time', e.target.value || null)}/></label>
               <label className="rc-field">Грузчик (J)<select value={draft.loader_id || ''} disabled={!canEditShiftData} onChange={(e) => updateDraft('loader_id', e.target.value || null)}><option value="">Не выбран</option>{loaders.filter((loader) => loader.is_active || loader.id === draft.loader_id).map((loader) => <option key={loader.id} value={loader.id}>{loader.full_name}{!loader.is_active ? ' · Неактивен' : ''}</option>)}</select></label>
+            </div>
+            <div className="rc-editor-grid rc-shipment-quantity-grid">
               <label className="rc-field">КДКЗ (M)<input type="number" min="0" step="1" value={num(draft.kdkz)} disabled={!canEditShiftData} onChange={(e) => updateDraft('kdkz', e.target.value === '' ? null : Math.max(0, Math.floor(Number(e.target.value))))}/></label>
               <label className="rc-field">ИМ сток (N)<input type="number" min="0" step="1" value={num(draft.im_stock)} disabled={!canEditShiftData} onChange={(e) => updateDraft('im_stock', e.target.value === '' ? null : Math.max(0, Math.floor(Number(e.target.value))))}/></label>
-              <div className="rc-field rc-calculated-field"><span>Итого (O)</span><strong>{moneylessTotal(draft)}</strong><small>КДКЗ + ИМ сток</small></div>
               <label className="rc-field">КДК (P)<input type="number" min="0" step="1" value={num(draft.kdk)} disabled={!canEditShiftData} onChange={(e) => updateDraft('kdk', e.target.value === '' ? null : Math.max(0, Math.floor(Number(e.target.value))))}/></label>
               <label className="rc-field">Автополнение / перемещение (Q)<input type="number" min="0" step="1" value={num(draft.auto_fill_move)} disabled={!canEditShiftData} onChange={(e) => updateDraft('auto_fill_move', e.target.value === '' ? null : Math.max(0, Math.floor(Number(e.target.value))))}/></label>
+              <div className="rc-field rc-calculated-field"><span>Итого (O)</span><strong>{moneylessTotal(draft)}</strong><small>КДКЗ + ИМ сток</small></div>
               <div className="rc-field rc-calculated-field rc-calculated-primary"><span>Итого (R)</span><strong>{fullTotal(draft)}</strong><small>O + КДК + автополнение / перемещение</small></div>
             </div>
           </div>

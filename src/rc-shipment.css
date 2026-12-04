@@ -552,3 +552,33 @@ html[data-theme="dark"] .rc-calendar-day em, html[data-theme="dark"] .rc-record-
   .rc-calendar-day-count { min-width: 12px; height: 12px; font-size: 6px; }
   .rc-calendar-legend { gap: 6px 9px; }
 }
+
+
+/* PATCH-35: keep shipment quantities together and align calculated totals to the right. */
+.rc-shipment-editor .rc-shipment-quantity-grid {
+  margin-top: 9px;
+}
+@media (max-width: 1250px) {
+  .rc-shipment-editor .rc-shipment-quantity-grid .rc-calculated-field:not(.rc-calculated-primary) {
+    grid-column: 3;
+  }
+  .rc-shipment-editor .rc-shipment-quantity-grid .rc-calculated-primary {
+    grid-column: 4;
+  }
+}
+@media (max-width: 950px) {
+  .rc-shipment-editor .rc-shipment-quantity-grid .rc-calculated-field:not(.rc-calculated-primary) {
+    grid-column: 2;
+  }
+  .rc-shipment-editor .rc-shipment-quantity-grid .rc-calculated-primary {
+    grid-column: 3;
+  }
+}
+@media (max-width: 620px) {
+  .rc-shipment-editor .rc-shipment-quantity-grid .rc-calculated-field:not(.rc-calculated-primary) {
+    grid-column: 1;
+  }
+  .rc-shipment-editor .rc-shipment-quantity-grid .rc-calculated-primary {
+    grid-column: 2;
+  }
+}
