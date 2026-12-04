@@ -108,6 +108,9 @@
 .rc-reference-form { display: flex; align-items: center; gap: 6px; margin-top: 12px; }
 .rc-reference-form-stack { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
 .rc-reference-form-stack input:first-child { grid-column: 1 / -1; }
+.rc-vehicle-reference-form { grid-template-columns: repeat(3, minmax(0,1fr)); }
+.rc-vehicle-reference-form input:first-child { grid-column: auto; }
+.rc-vehicle-reference-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
 .rc-reference-form input { width: 100%; min-width: 0; height: 32px; padding: 7px 8px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--surface); color: var(--text); font-size: 8px; }
 .rc-reference-form .button { min-height: 32px; padding: 7px 9px; font-size: 8px; }
 .rc-reference-list { display: grid; margin-top: 11px; }
@@ -121,24 +124,25 @@
 
 /* Special shipment flags: compact, theme-aware indicators. */
 .rc-extra-form { grid-template-columns: minmax(130px,1fr) minmax(130px,1fr) 38px auto auto; }
-.rc-refrigerated-toggle { width: 36px; height: 32px; display: inline-flex !important; align-items: center; justify-content: center; align-self: end; position: relative; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--muted); cursor: pointer; transition: .15s ease; }
-.rc-refrigerated-toggle:hover, .rc-refrigerated-toggle.is-active { border-color: #39a8df; background: color-mix(in srgb, #38bdf8 12%, var(--surface)); color: #168bc5; }
-.rc-refrigerated-toggle input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-.rc-refrigerated-toggle:focus-within { outline: 2px solid color-mix(in srgb, #38bdf8 35%, transparent); outline-offset: 2px; }
+.rc-flag-actions { display: flex; align-items: center; gap: 9px; margin: 0 0 11px; }
+.rc-flag-icon-button { width: 36px; height: 34px; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; padding: 0; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--muted-2); cursor: pointer; transition: border-color .15s ease, background .15s ease, color .15s ease, box-shadow .15s ease; }
+.rc-flag-icon-button:hover { border-color: color-mix(in srgb, var(--blue) 45%, var(--border)); color: var(--blue); }
+.rc-flag-icon-button:focus-visible { outline: 2px solid color-mix(in srgb, var(--blue) 38%, transparent); outline-offset: 2px; }
+.rc-flag-icon-button.is-active { border-color: color-mix(in srgb, var(--blue) 55%, var(--border)); background: color-mix(in srgb, var(--blue) 12%, var(--surface)); color: #168bc5; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 10%, transparent); }
+.rc-flag-icon-button.is-readonly { cursor: default; }
+.rc-flag-refrigerated.is-active { border-color: color-mix(in srgb, #38bdf8 60%, var(--border)); background: color-mix(in srgb, #38bdf8 14%, var(--surface)); color: #168bc5; }
+.rc-flag-not-redeemed.is-active { border-color: color-mix(in srgb, #dc6262 60%, var(--border)); background: color-mix(in srgb, #ef4444 12%, var(--surface)); color: #c34b4b; }
+.rc-flag-double-trip.is-active { border-color: color-mix(in srgb, var(--blue) 55%, var(--border)); background: color-mix(in srgb, var(--blue) 12%, var(--surface)); color: var(--blue); }
+.rc-extra-form .rc-flag-icon-button { align-self: end; }
 .rc-refrigerated-badge { display: inline-flex; align-items: center; justify-content: center; margin-left: 3px; color: #168bc5; vertical-align: -2px; }
 .rc-calendar-day .rc-calendar-refrigerated { display: inline-flex; align-items: center; gap: 3px; color: #168bc5; background: color-mix(in srgb, #38bdf8 12%, var(--surface)); }
 .rc-calendar-day .rc-calendar-not-redeemed { color: #c34b4b; background: color-mix(in srgb, #ef4444 11%, var(--surface)); }
 .rc-dot-not-redeemed { background: #d85858; }
-.rc-not-redeemed-toggle { display: inline-flex !important; align-items: center; gap: 7px !important; width: fit-content; margin: 0 0 10px; padding: 8px 11px; border: 1px solid color-mix(in srgb, #dc6262 35%, var(--border)); border-radius: 8px; background: color-mix(in srgb, #ef4444 5%, var(--surface)); color: var(--muted); cursor: pointer; }
-.rc-not-redeemed-toggle input { width: 14px; height: 14px; margin: 0; accent-color: #d84d4d; }
-.rc-not-redeemed-toggle svg, .rc-not-redeemed-readonly svg { color: #d45151; }
-.rc-not-redeemed-toggle.is-active { border-color: color-mix(in srgb, #dc6262 60%, var(--border)); background: color-mix(in srgb, #ef4444 10%, var(--surface)); color: #b94242; }
-.rc-not-redeemed-toggle span { font-size: 8px; font-weight: 800; }
-.rc-not-redeemed-readonly { display: inline-flex; align-items: center; gap: 7px; width: fit-content; margin: 0 0 10px; padding: 7px 10px; border: 1px solid color-mix(in srgb, #dc6262 35%, var(--border)); border-radius: 8px; background: color-mix(in srgb, #ef4444 7%, var(--surface)); color: #b94242; font-size: 8px; font-weight: 800; }
+
 .rc-record-main .rc-not-redeemed-pill, .rc-not-redeemed-pill { margin-left: 4px; background: color-mix(in srgb, #ef4444 12%, var(--surface)); color: #c34b4b; }
-html[data-theme="dark"] .rc-not-redeemed-toggle.is-active, html[data-theme="dark"] .rc-not-redeemed-readonly { color: #ff9e9e; background: rgba(215,80,80,.14); }
+html[data-theme="dark"] .rc-flag-not-redeemed.is-active { color: #ff9e9e; background: rgba(215,80,80,.16); border-color: rgba(215,80,80,.45); }
+html[data-theme="dark"] .rc-flag-icon-button.is-active { background: rgba(56,145,195,.17); }
 html[data-theme="dark"] .rc-record-main .rc-not-redeemed-pill { color: #ff9e9e; background: rgba(215,80,80,.16); }
-html[data-theme="dark"] .rc-refrigerated-toggle.is-active { color: #75d4ff; background: rgba(56,189,248,.14); }
 
 /* Machine schedules */
 .rc-schedule-card { padding: 15px; }
@@ -186,7 +190,9 @@ html[data-theme="dark"] .rc-calendar-day em, html[data-theme="dark"] .rc-record-
   .rc-calendar-day strong { font-size: 7px; }
   .rc-calendar-day small { font-size: 6px; }
   .rc-extra-form { grid-template-columns: 1fr 1fr; }
-  .rc-refrigerated-toggle { width: 100%; }
+  .rc-vehicle-reference-form { grid-template-columns: 1fr; }
+  .rc-vehicle-reference-form input:first-child { grid-column: auto; }
+  .rc-vehicle-reference-actions .button { flex: 1; }
   .rc-editor-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .rc-field-wide { grid-column: 1 / -1; }
   .rc-schedule-toolbar { align-items: flex-start; flex-direction: column; }
@@ -206,16 +212,6 @@ html[data-theme="dark"] .rc-calendar-day em, html[data-theme="dark"] .rc-record-
 .rc-reference-row.inactive > span { color: var(--muted); }
 
 /* Dispatcher: driver identity and double-destination routes. */
-.rc-double-trip-toggle, .rc-double-trip-readonly {
-  display: inline-flex; align-items: center; gap: 7px; width: fit-content; margin: 0 0 10px;
-  padding: 8px 11px; border: 1px solid var(--border-strong); border-radius: 8px;
-  background: var(--surface); color: var(--muted); cursor: pointer; transition: .15s ease;
-}
-.rc-double-trip-toggle input { width: 14px; height: 14px; margin: 0; accent-color: var(--blue); }
-.rc-double-trip-toggle svg, .rc-double-trip-readonly svg { color: var(--blue); }
-.rc-double-trip-toggle.is-active { border-color: color-mix(in srgb, var(--blue) 45%, var(--border)); background: color-mix(in srgb, var(--blue) 8%, var(--surface)); color: var(--blue); }
-.rc-double-trip-toggle span { font-size: 8px; font-weight: 850; }
-.rc-double-trip-readonly { cursor: default; font-size: 8px; font-weight: 800; }
 .rc-double-trip-pill { display: inline-flex; align-items: center; gap: 4px; padding: 3px 6px; border-radius: 5px; background: color-mix(in srgb, var(--blue) 10%, var(--surface)); color: var(--blue); font-size: 7px; font-style: normal; font-weight: 800; vertical-align: middle; }
 .rc-double-route-icon { display: inline-block; color: var(--blue); vertical-align: -2px; }
 .rc-editor-grid > .rc-dispatch-vehicle-row { grid-column: 1 / -1; }

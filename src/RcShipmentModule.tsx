@@ -10,7 +10,7 @@ type RcPage = 'shipment' | 'references' | 'schedules'
 type RcProfile = { id: string; role: string; portal_role?: string | null; position_title?: string | null }
 type BusinessUnitOption = { id: string; code: string; name: string }
 type LoaderOption = { id: string; full_name: string; is_active: boolean }
-type VehicleOption = { id: string; vehicle_number: string; phone: string | null; is_active: boolean }
+type VehicleOption = { id: string; vehicle_number: string; phone: string | null; driver_name: string | null; is_active: boolean }
 type GateOption = { id: string; gate_name: string; sort_order: number; is_active: boolean }
 type ShipmentRow = {
   id: string
@@ -61,6 +61,9 @@ const dateShort = (value: string) => parseISO(value).toLocaleDateString('ru-RU',
 const num = (value: number | null | undefined) => value === null || value === undefined ? '' : String(value)
 const normalizeTime = (value: string | null | undefined) => value ? value.slice(0, 5) : ''
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'Не удалось выполнить операцию.'
+const normalizeVehicleKey = (value: string) => value.trim().replace(/[\s-]+/g, '').toLocaleUpperCase('ru-RU')
+const normalizePhoneKey = (value: string) => { const digits = value.replace(/\D/g, ''); return digits.length >= 10 ? digits.slice(-10) : digits }
+const normalizeDriverKey = (value: string) => value.trim().replace(/\s+/g, ' ').toLocaleLowerCase('ru-RU')
 const moneylessTotal = (row: ShipmentRow) => (Number(row.kdkz) || 0) + (Number(row.im_stock) || 0)
 const fullTotal = (row: ShipmentRow) => moneylessTotal(row) + (Number(row.kdk) || 0) + (Number(row.auto_fill_move) || 0)
 const dispatcherDone = (row: ShipmentRow) => row.is_not_redeemed || Boolean(row.business_unit_id && (row.is_extra || row.plan_time) && row.trip_number && row.arrival_time && row.gate && row.vehicle_number && row.phone)
@@ -107,7 +110,7 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
 
   const [loaderName, setLoaderName] = useState('')
   const [editingLoaderId, setEditingLoaderId] = useState<string | null>(null)
-  const [vehicleDraft, setVehicleDraft] = useState({ id: '', vehicle_number: '', phone: '' })
+  const [vehicleDraft, setVehicleDraft] = useState({ id: '', vehicle_number: '', phone: '', driver_name: '' })
   const [gateName, setGateName] = useState('')
   const [editingGateId, setEditingGateId] = useState<string | null>(null)
   const [referenceSaving, setReferenceSaving] = useState(false)
@@ -156,7 +159,7 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
     const [unitResult, loaderResult, vehicleResult, gateResult] = await Promise.all([
       supabase.from('business_units').select('id,code,name').eq('kind', 'BE').eq('is_active', true).order('code'),
       supabase.from('rc_shipment_loaders').select('id,full_name,is_active').order('full_name'),
-      supabase.from('rc_shipment_vehicles').select('id,vehicle_number,phone,is_active').order('vehicle_number'),
+      supabase.from('rc_shipment_vehicles').select('id,vehicle_number,phone,driver_name,is_active').order('vehicle_number'),
       supabase.from('rc_shipment_gates').select('id,gate_name,sort_order,is_active').order('sort_order').order('gate_name')
     ])
     const failed = [unitResult.error, loaderResult.error, vehicleResult.error, gateResult.error].find(Boolean)
@@ -236,6 +239,36 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
   }
   function updateDraft<K extends keyof ShipmentRow>(key: K, value: ShipmentRow[K]) {
     setDraft((current) => current ? { ...current, [key]: value } : current)
+  }
+  function findVehicleByField(field: 'vehicle_number' | 'phone' | 'driver_name', value: string) {
+    const key = field === 'vehicle_number' ? normalizeVehicleKey(value) : field === 'phone' ? normalizePhoneKey(value) : normalizeDriverKey(value)
+    if (!key) return null
+    const matches = vehicles.filter((vehicle) => {
+      if (!vehicle.is_active || !vehicle[field]) return false
+      const candidate = field === 'vehicle_number'
+        ? normalizeVehicleKey(vehicle.vehicle_number)
+        : field === 'phone'
+          ? normalizePhoneKey(vehicle.phone || '')
+          : normalizeDriverKey(vehicle.driver_name || '')
+      return candidate === key
+    })
+    // Phone numbers and driver names can be shared by multiple vehicles.
+    // Only auto-fill when the lookup key resolves to one unambiguous record.
+    return matches.length === 1 ? matches[0] : null
+  }
+  function updateVehicleField(field: 'vehicle_number' | 'phone' | 'driver_name', value: string) {
+    const match = findVehicleByField(field, value)
+    setDraft((current) => {
+      if (!current) return current
+      const next = { ...current, [field]: value }
+      if (!match) return next
+      return {
+        ...next,
+        vehicle_number: field === 'vehicle_number' ? value : match.vehicle_number,
+        phone: field === 'phone' ? value : (match.phone || ''),
+        driver_name: field === 'driver_name' ? value : (match.driver_name || '')
+      }
+    })
   }
   function dayRows(date: string) { return shipments.filter((row) => row.shipment_date === date) }
 
@@ -334,15 +367,18 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
 
   async function saveVehicle() {
     if (!supabase || !canManageReferences) return
-    const vehicleNumber = vehicleDraft.vehicle_number.trim().replace(/\s+/g, ' ').toUpperCase()
+    const vehicleNumber = vehicleDraft.vehicle_number.trim().replace(/\s+/g, ' ').toLocaleUpperCase('ru-RU')
+    const phone = vehicleDraft.phone.trim() || null
+    const driverName = vehicleDraft.driver_name.trim().replace(/\s+/g, ' ') || null
     if (vehicleNumber.length < 2) { onError('Укажите номер автомобиля.'); return }
+    if (driverName && driverName.length < 2) { onError('Проверьте ФИО водителя.'); return }
     setReferenceSaving(true)
-    const payload = { vehicle_number: vehicleNumber, phone: vehicleDraft.phone.trim() || null, updated_by: profile.id }
+    const payload = { vehicle_number: vehicleNumber, phone, driver_name: driverName, updated_by: profile.id }
     const result = vehicleDraft.id
       ? await supabase.from('rc_shipment_vehicles').update(payload).eq('id', vehicleDraft.id)
       : await supabase.from('rc_shipment_vehicles').insert({ ...payload, created_by: profile.id })
     if (result.error) onError(`Не удалось сохранить автомобиль: ${result.error.message}`)
-    else { setVehicleDraft({ id: '', vehicle_number: '', phone: '' }); onNotice(vehicleDraft.id ? 'Автомобиль обновлён.' : 'Автомобиль добавлен в справочник.'); await loadLookups() }
+    else { setVehicleDraft({ id: '', vehicle_number: '', phone: '', driver_name: '' }); onNotice(vehicleDraft.id ? 'Автомобиль обновлён.' : 'Автомобиль добавлен в справочник.'); await loadLookups() }
     setReferenceSaving(false)
   }
 
@@ -394,9 +430,14 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
         <div className="rc-reference-list">{loaders.map((item) => <div className={`rc-reference-row ${item.is_active ? '' : 'inactive'}`} key={item.id}><span>{item.full_name}{!item.is_active && <small>Неактивен</small>}</span>{canManageReferences && <div><button className="icon-button small" title="Редактировать" onClick={() => { setEditingLoaderId(item.id); setLoaderName(item.full_name) }}><Settings2 size={13}/></button><button className="icon-button small" title={item.is_active ? 'Убрать из списка выбора' : 'Вернуть в список выбора'} onClick={() => void toggleActive('rc_shipment_loaders', item.id, !item.is_active)}>{item.is_active ? <X size={13}/> : <CheckCircle2 size={13}/>}</button></div>}</div>)}{!loaders.length && <div className="rc-empty-small">Справочник грузчиков пока пуст.</div>}</div>
       </section>
 
-      <section className="surface-card rc-reference-card"><div className="rc-section-head"><div><h3><Truck size={17}/> Автомобили</h3><p>Госномер и связанный телефон</p></div><span className="rc-count">{vehicles.length}</span></div>
-        {canManageReferences && <div className="rc-reference-form rc-reference-form-stack"><input value={vehicleDraft.vehicle_number} onChange={(e) => setVehicleDraft({ ...vehicleDraft, vehicle_number: e.target.value })} placeholder="Номер автомобиля" maxLength={40}/><input value={vehicleDraft.phone} onChange={(e) => setVehicleDraft({ ...vehicleDraft, phone: e.target.value })} placeholder="Номер телефона" maxLength={40}/><button className="button button-primary" onClick={() => void saveVehicle()} disabled={referenceSaving}><Plus size={14}/>{vehicleDraft.id ? 'Сохранить' : 'Добавить'}</button>{vehicleDraft.id && <button className="button button-secondary" onClick={() => setVehicleDraft({ id: '', vehicle_number: '', phone: '' })}>Отмена</button>}</div>}
-        <div className="rc-reference-list">{vehicles.map((item) => <div className={`rc-reference-row ${item.is_active ? '' : 'inactive'}`} key={item.id}><span><strong>{item.vehicle_number}</strong><small>{item.phone || 'Телефон не указан'}{!item.is_active ? ' · Неактивен' : ''}</small></span>{canManageReferences && <div><button className="icon-button small" title="Редактировать" onClick={() => setVehicleDraft({ id: item.id, vehicle_number: item.vehicle_number, phone: item.phone || '' })}><Settings2 size={13}/></button><button className="icon-button small" title={item.is_active ? 'Убрать из списка выбора' : 'Вернуть в список выбора'} onClick={() => void toggleActive('rc_shipment_vehicles', item.id, !item.is_active)}>{item.is_active ? <X size={13}/> : <CheckCircle2 size={13}/>}</button></div>}</div>)}{!vehicles.length && <div className="rc-empty-small">Справочник автомобилей пока пуст.</div>}</div>
+      <section className="surface-card rc-reference-card"><div className="rc-section-head"><div><h3><Truck size={17}/> Автомобили</h3><p>Номер автомобиля, телефон и ФИО водителя — единая связка для автозаполнения рейса</p></div><span className="rc-count">{vehicles.length}</span></div>
+        {canManageReferences && <div className="rc-reference-form rc-reference-form-stack rc-vehicle-reference-form">
+          <input value={vehicleDraft.vehicle_number} onChange={(e) => setVehicleDraft({ ...vehicleDraft, vehicle_number: e.target.value })} placeholder="Номер автомобиля" maxLength={40}/>
+          <input value={vehicleDraft.phone} onChange={(e) => setVehicleDraft({ ...vehicleDraft, phone: e.target.value })} placeholder="Номер телефона" maxLength={40}/>
+          <input value={vehicleDraft.driver_name} onChange={(e) => setVehicleDraft({ ...vehicleDraft, driver_name: e.target.value })} placeholder="ФИО водителя" maxLength={180}/>
+          <div className="rc-vehicle-reference-actions"><button className="button button-primary" onClick={() => void saveVehicle()} disabled={referenceSaving}><Plus size={14}/>{vehicleDraft.id ? 'Сохранить' : 'Добавить'}</button>{vehicleDraft.id && <button className="button button-secondary" onClick={() => setVehicleDraft({ id: '', vehicle_number: '', phone: '', driver_name: '' })}>Отмена</button>}</div>
+        </div>}
+        <div className="rc-reference-list">{vehicles.map((item) => <div className={`rc-reference-row ${item.is_active ? '' : 'inactive'}`} key={item.id}><span><strong>{item.vehicle_number}</strong><small>{item.phone || 'Телефон не указан'} · {item.driver_name || 'Водитель не указан'}{!item.is_active ? ' · Неактивен' : ''}</small></span>{canManageReferences && <div><button className="icon-button small" title="Редактировать" onClick={() => setVehicleDraft({ id: item.id, vehicle_number: item.vehicle_number, phone: item.phone || '', driver_name: item.driver_name || '' })}><Settings2 size={13}/></button><button className="icon-button small" title={item.is_active ? 'Убрать из списка выбора' : 'Вернуть в список выбора'} onClick={() => void toggleActive('rc_shipment_vehicles', item.id, !item.is_active)}>{item.is_active ? <X size={13}/> : <CheckCircle2 size={13}/>}</button></div>}</div>)}{!vehicles.length && <div className="rc-empty-small">Справочник автомобилей пока пуст.</div>}</div>
       </section>
 
       <section className="surface-card rc-reference-card"><div className="rc-section-head"><div><h3><Warehouse size={17}/> Ворота</h3><p>Список доступных ворот РЦ</p></div><span className="rc-count">{gates.length}</span></div>
@@ -447,7 +488,7 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
       <section className="rc-selected-day-panel">
         <div className="surface-card rc-day-summary"><div className="rc-day-title"><div><span className="rc-eyebrow">ВЫБРАННАЯ ДАТА</span><h3>{dateLong(selectedDate)}</h3></div><span className="rc-day-total">{dayRowsTotal} <small>рейсов</small></span></div>
           <div className="rc-day-actions">{canCreate && <button className="button button-secondary" onClick={() => void generatePlan()} disabled={generating}><CalendarDays size={14}/>{generating ? 'Формируем…' : 'Сформировать план'}</button>}{canCreate && <button className="button button-primary" onClick={() => { if (showExtraForm) setExtraRefrigerated(false); setShowExtraForm((v) => !v) }}><Plus size={14}/> Добавить «Доп»</button>}<button className="button button-secondary" onClick={() => setShowDailyReport(true)} disabled={!selectedRows.length}><ClipboardList size={14}/> Итоги дня</button></div>
-          {showExtraForm && <div className="rc-extra-form"><label>Бизнес-единица<select value={extraUnitId} onChange={(e) => setExtraUnitId(e.target.value)}><option value="">Выберите БЕ</option>{units.map((unit) => <option key={unit.id} value={unit.id}>{unit.code} · {unit.name}</option>)}</select></label><label>Плановое время / условие<input value={extraPlanTime} onChange={(e) => setExtraPlanTime(e.target.value)} placeholder="Например, к 19:00" maxLength={80}/></label><label className={`rc-refrigerated-toggle ${extraRefrigerated ? 'is-active' : ''}`} title="Рефрижератор" aria-label="Рефрижератор"><input type="checkbox" checked={extraRefrigerated} onChange={(e) => setExtraRefrigerated(e.target.checked)}/><Snowflake size={17}/></label><button className="button button-primary" onClick={() => void addExtra()} disabled={generating || !extraUnitId}>Создать рейс</button><button className="button button-secondary" onClick={() => { setShowExtraForm(false); setExtraRefrigerated(false) }}>Отмена</button></div>}
+          {showExtraForm && <div className="rc-extra-form"><label>Бизнес-единица<select value={extraUnitId} onChange={(e) => setExtraUnitId(e.target.value)}><option value="">Выберите БЕ</option>{units.map((unit) => <option key={unit.id} value={unit.id}>{unit.code} · {unit.name}</option>)}</select></label><label>Плановое время / условие<input value={extraPlanTime} onChange={(e) => setExtraPlanTime(e.target.value)} placeholder="Например, к 19:00" maxLength={80}/></label><button type="button" className={`rc-flag-icon-button rc-flag-refrigerated ${extraRefrigerated ? 'is-active' : ''}`} title={extraRefrigerated ? 'Рефрижератор включён' : 'Включить рефрижератор'} aria-label="Рефрижератор" aria-pressed={extraRefrigerated} onClick={() => setExtraRefrigerated((value) => !value)}><Snowflake size={17}/></button><button className="button button-primary" onClick={() => void addExtra()} disabled={generating || !extraUnitId}>Создать рейс</button><button className="button button-secondary" onClick={() => { setShowExtraForm(false); setExtraRefrigerated(false) }}>Отмена</button></div>}
           <div className="rc-day-kpis"><div><span>Заполнено диспетчером</span><strong>{selectedRows.filter(dispatcherDone).length}/{dayRowsTotal}</strong></div><div><span>Заполнено старшим смены</span><strong>{selectedRows.filter(shiftDone).length}/{dayRowsTotal}</strong></div><div><span>Доп</span><strong>{selectedRows.filter((row) => row.is_extra).length}</strong></div></div>
         </div>
 
@@ -469,10 +510,14 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
         {draft && <section className="surface-card rc-shipment-editor">
           <div className="rc-editor-head"><div><span className="rc-eyebrow">КАРТОЧКА РЕЙСА</span><h3>{draft.is_double_trip ? `${units.find((unit) => unit.id === draft.business_unit_id)?.name || 'Промежуточная БЕ'} → ${units.find((unit) => unit.id === draft.second_business_unit_id)?.name || 'Конечная БЕ'}` : (units.find((unit) => unit.id === draft.business_unit_id)?.name || 'Рейс')} {draft.is_double_trip && <span className="rc-double-trip-pill"><Route size={11}/> Сдвоенный</span>} {draft.is_extra && <em className="rc-extra-pill">Доп</em>} {draft.is_refrigerated && <span className="rc-refrigerated-badge" title="Рефрижератор" aria-label="Рефрижератор"><Snowflake size={12}/></span>} {draft.is_not_redeemed && <em className="rc-not-redeemed-pill">Не выкуплен</em>}</h3><p>{draft.trip_number ? `№ ${draft.trip_number}` : 'Номер рейса не указан'} · {dateShort(draft.shipment_date)}</p></div><span className="rc-total-badge">Итого: {fullTotal(draft)}</span></div>
           <div className="rc-editor-section"><div className="rc-editor-section-title"><span>01</span><strong>Данные диспетчера</strong><small>{dispatcherFields ? 'Редактирование доступно' : 'Только просмотр'}</small></div>
-            {!draft.is_extra && dispatcherFields && <label className={`rc-not-redeemed-toggle ${draft.is_not_redeemed ? 'is-active' : ''}`}><input type="checkbox" checked={draft.is_not_redeemed} onChange={(e) => updateDraft('is_not_redeemed', e.target.checked)}/><Ban size={14}/><span>Не выкуплен — машину не ожидаем</span></label>}
-            {!draft.is_extra && !dispatcherFields && draft.is_not_redeemed && <div className="rc-not-redeemed-readonly"><Ban size={14}/> Не выкуплен — машину не ожидаем</div>}
-            {dispatcherFields && <label className={`rc-double-trip-toggle ${draft.is_double_trip ? 'is-active' : ''}`}><input type="checkbox" checked={draft.is_double_trip} onChange={(e) => setDraft((current) => current ? { ...current, is_double_trip: e.target.checked, second_business_unit_id: e.target.checked ? current.second_business_unit_id : null } : current)}/><Route size={15}/><span>Сдвоенный рейс</span></label>}
-            {!dispatcherFields && draft.is_double_trip && <div className="rc-double-trip-readonly"><Route size={14}/> Сдвоенный рейс</div>}
+            <div className="rc-flag-actions" aria-label="Признаки рейса">
+              {!draft.is_extra && (dispatcherFields
+                ? <button type="button" className={`rc-flag-icon-button rc-flag-not-redeemed ${draft.is_not_redeemed ? 'is-active' : ''}`} title={draft.is_not_redeemed ? 'Снять отметку «Не выкуплен»' : 'Отметить: не выкуплен, машину не ожидаем'} aria-label="Не выкуплен — машину не ожидаем" aria-pressed={draft.is_not_redeemed} onClick={() => updateDraft('is_not_redeemed', !draft.is_not_redeemed)}><Ban size={17}/></button>
+                : draft.is_not_redeemed && <span className="rc-flag-icon-button is-active is-readonly rc-flag-not-redeemed" title="Не выкуплен — машину не ожидаем" aria-label="Не выкуплен — машину не ожидаем"><Ban size={17}/></span>)}
+              {dispatcherFields
+                ? <button type="button" className={`rc-flag-icon-button rc-flag-double-trip ${draft.is_double_trip ? 'is-active' : ''}`} title={draft.is_double_trip ? 'Отключить сдвоенный рейс' : 'Включить сдвоенный рейс'} aria-label="Сдвоенный рейс" aria-pressed={draft.is_double_trip} onClick={() => setDraft((current) => current ? { ...current, is_double_trip: !current.is_double_trip, second_business_unit_id: current.is_double_trip ? null : current.second_business_unit_id } : current)}><Route size={17}/></button>
+                : draft.is_double_trip && <span className="rc-flag-icon-button is-active is-readonly rc-flag-double-trip" title="Сдвоенный рейс" aria-label="Сдвоенный рейс"><Route size={17}/></span>}
+            </div>
             <div className="rc-editor-grid">
               <label className="rc-field rc-field-wide">{draft.is_double_trip ? 'Промежуточная БЕ (A)' : 'Бизнес-единица (A)'}<select value={draft.business_unit_id} disabled={!dispatcherFields} onChange={(e) => setDraft((current) => current ? { ...current, business_unit_id: e.target.value, second_business_unit_id: current.second_business_unit_id === e.target.value ? null : current.second_business_unit_id } : current)}>{units.map((unit) => <option key={unit.id} value={unit.id}>{unit.code} · {unit.name}</option>)}</select></label>
               {draft.is_double_trip && <label className="rc-field">Конечная БЕ<select value={draft.second_business_unit_id || ''} disabled={!dispatcherFields} onChange={(e) => updateDraft('second_business_unit_id', e.target.value || null)}><option value="">Выберите конечную БЕ</option>{units.filter((unit) => unit.id !== draft.business_unit_id).map((unit) => <option key={unit.id} value={unit.id}>{unit.code} · {unit.name}</option>)}</select></label>}
@@ -482,9 +527,9 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
               <label className="rc-field">Ворота (E)<select value={draft.gate || ''} disabled={!dispatcherFields} onChange={(e) => updateDraft('gate', e.target.value)}><option value="">Выберите ворота</option>{gates.filter((gate) => gate.is_active || gate.gate_name === draft.gate).map((gate) => <option key={gate.id} value={gate.gate_name}>{gate.gate_name}{!gate.is_active ? ' · Неактивны' : ''}</option>)}</select></label>
               {dispatcherFields && <div className="rc-field rc-field-wide rc-dispatch-vehicle-row">
                 <div className="rc-dispatch-vehicle-grid">
-                  <label className="rc-field">Номер автомобиля (K)<input list="rc-vehicle-list" value={draft.vehicle_number || ''} disabled={!dispatcherFields} onChange={(e) => { const value = e.target.value; const vehicle = vehicles.find((item) => item.vehicle_number.toLocaleLowerCase('ru-RU') === value.trim().toLocaleLowerCase('ru-RU')); setDraft((current) => current ? { ...current, vehicle_number: value, phone: vehicle ? (vehicle.phone || '') : value.trim() === '' || value !== current.vehicle_number ? '' : current.phone } : current) }} placeholder="Например, Н041МО-33"/><datalist id="rc-vehicle-list">{vehicles.filter((vehicle) => vehicle.is_active).map((vehicle) => <option key={vehicle.id} value={vehicle.vehicle_number}>{vehicle.phone || ''}</option>)}</datalist></label>
-                  <label className="rc-field">Номер телефона (L)<input value={draft.phone || ''} disabled={!dispatcherFields} onChange={(e) => updateDraft('phone', e.target.value)} placeholder="Телефон водителя" maxLength={40}/></label>
-                  <label className="rc-field">ФИО водителя<input value={draft.driver_name || ''} disabled={!dispatcherFields} onChange={(e) => updateDraft('driver_name', e.target.value)} placeholder="Фамилия Имя Отчество" maxLength={180}/></label>
+                  <label className="rc-field">Номер автомобиля (K)<input list="rc-vehicle-number-list" value={draft.vehicle_number || ''} disabled={!dispatcherFields} onChange={(e) => updateVehicleField('vehicle_number', e.target.value)} placeholder="Например, Н041МО-33"/><datalist id="rc-vehicle-number-list">{vehicles.filter((vehicle) => vehicle.is_active).map((vehicle) => <option key={vehicle.id} value={vehicle.vehicle_number}>{[vehicle.phone, vehicle.driver_name].filter(Boolean).join(' · ')}</option>)}</datalist></label>
+                  <label className="rc-field">Номер телефона (L)<input list="rc-vehicle-phone-list" value={draft.phone || ''} disabled={!dispatcherFields} onChange={(e) => updateVehicleField('phone', e.target.value)} placeholder="Телефон водителя" maxLength={40}/><datalist id="rc-vehicle-phone-list">{vehicles.filter((vehicle) => vehicle.is_active && vehicle.phone).map((vehicle) => <option key={vehicle.id} value={vehicle.phone || ''}>{[vehicle.vehicle_number, vehicle.driver_name].filter(Boolean).join(' · ')}</option>)}</datalist></label>
+                  <label className="rc-field">ФИО водителя<input list="rc-vehicle-driver-list" value={draft.driver_name || ''} disabled={!dispatcherFields} onChange={(e) => updateVehicleField('driver_name', e.target.value)} placeholder="Фамилия Имя Отчество" maxLength={180}/><datalist id="rc-vehicle-driver-list">{vehicles.filter((vehicle) => vehicle.is_active && vehicle.driver_name).map((vehicle) => <option key={vehicle.id} value={vehicle.driver_name || ''}>{[vehicle.vehicle_number, vehicle.phone].filter(Boolean).join(' · ')}</option>)}</datalist></label>
                 </div>
               </div>}
               {!dispatcherFields && <><label className="rc-field">Номер автомобиля (K)<input value={draft.vehicle_number || ''} disabled/></label><label className="rc-field">Номер телефона (L)<input value={draft.phone || ''} disabled/></label><label className="rc-field">ФИО водителя<input value={draft.driver_name || ''} disabled/></label></>}
