@@ -6,7 +6,7 @@
 .rc-module-intro p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.55; }
 .rc-readonly-note { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--blue) 23%, var(--border)); border-radius: 10px; background: color-mix(in srgb, var(--blue) 6%, var(--surface)); color: var(--muted); font-size: 10px; line-height: 1.45; }
 .rc-readonly-note svg { flex: 0 0 auto; color: var(--blue); }
-.rc-shipment-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.rc-shipment-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
 .rc-shipment-kpis > div { min-width: 0; display: grid; gap: 4px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); }
 .rc-shipment-kpis span { color: var(--muted); font-size: 9px; font-weight: 650; }
 .rc-shipment-kpis strong { color: var(--text); font-size: 21px; font-weight: 850; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
@@ -32,6 +32,7 @@
 .rc-calendar-day strong { color: var(--text); font-size: 8px; font-weight: 800; white-space: nowrap; }
 .rc-calendar-day small { color: var(--muted); font-size: 7px; white-space: nowrap; }
 .rc-calendar-day em { max-width: 100%; padding: 2px 4px; border-radius: 5px; background: color-mix(in srgb, #f59e0b 13%, var(--surface)); color: #b7791f; font-size: 7px; font-style: normal; font-weight: 750; }
+.rc-calendar-day .rc-calendar-return-trip { color: #168bc5 !important; }
 .rc-calendar-day .rc-calendar-no-plan { margin-top: auto; }
 .rc-calendar-legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); color: var(--muted); font-size: 8px; }
 .rc-calendar-legend span { display: inline-flex; align-items: center; gap: 5px; }
@@ -44,7 +45,7 @@
 .rc-day-total small { color: var(--muted); font-size: 9px; font-weight: 600; }
 .rc-day-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 11px; }
 .rc-day-actions .button { min-height: 31px; padding: 7px 10px; font-size: 9px; }
-.rc-day-kpis { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 7px; margin-top: 11px; }
+.rc-day-kpis { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 7px; margin-top: 11px; }
 .rc-day-kpis > div { min-width: 0; display: grid; gap: 4px; padding: 8px 9px; border-radius: 8px; background: var(--surface-soft); }
 .rc-day-kpis span { color: var(--muted); font-size: 7px; line-height: 1.35; }
 .rc-day-kpis strong { color: var(--text); font-size: 13px; font-weight: 850; font-variant-numeric: tabular-nums; }
@@ -66,6 +67,8 @@
 .rc-record-main strong { overflow: hidden; color: var(--text); font-size: 9px; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
 .rc-record-main small { overflow: hidden; color: var(--muted); font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
 .rc-record-main em, .rc-extra-pill { display: inline-flex; align-items: center; padding: 2px 5px; border-radius: 5px; background: color-mix(in srgb, #f59e0b 15%, var(--surface)); color: #b7791f; font-size: 7px; font-style: normal; font-weight: 800; vertical-align: middle; }
+.rc-return-pill { display: inline-flex; align-items: center; margin-left: 4px; padding: 2px 6px; border: 1px solid color-mix(in srgb, #168bc5 28%, var(--border)); border-radius: 5px; background: color-mix(in srgb, #168bc5 11%, var(--surface)); color: #168bc5; font-size: 7px; font-style: normal; font-weight: 850; vertical-align: middle; }
+.rc-calendar-return-trip { color: #168bc5 !important; background: color-mix(in srgb, #168bc5 11%, var(--surface)) !important; }
 .rc-record-time { width: 42px; color: var(--muted); text-align: right; font-size: 8px; font-variant-numeric: tabular-nums; }
 .rc-record-total { width: 35px; color: var(--text); text-align: right; font-size: 10px; font-weight: 850; font-variant-numeric: tabular-nums; }
 .rc-empty-state { min-height: 112px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 16px; color: var(--muted); text-align: center; }
@@ -144,6 +147,7 @@
 html[data-theme="dark"] .rc-flag-not-redeemed.is-active { color: #ff9e9e; background: rgba(215,80,80,.16); border-color: rgba(215,80,80,.45); }
 html[data-theme="dark"] .rc-flag-icon-button.is-active { background: rgba(56,145,195,.17); }
 html[data-theme="dark"] .rc-record-main .rc-not-redeemed-pill { color: #ff9e9e; background: rgba(215,80,80,.16); }
+html[data-theme="dark"] .rc-return-pill, html[data-theme="dark"] .rc-calendar-day .rc-calendar-return-trip { color: #79c9ef !important; background: rgba(56,145,195,.15) !important; border-color: rgba(56,145,195,.35); }
 
 /* Machine schedules */
 .rc-schedule-card { padding: 15px; }
@@ -201,7 +205,7 @@ html[data-theme="dark"] .rc-calendar-day em, html[data-theme="dark"] .rc-record-
   .rc-schedule-grid-head, .rc-schedule-grid-row { grid-template-columns: minmax(90px,1fr) 58px minmax(90px,1fr); gap: 5px; }
   .rc-schedule-grid-row { padding: 5px 3px; }
   .rc-schedule-grid-row input { padding: 4px 5px; }
-  .rc-day-kpis { gap: 5px; }
+  .rc-day-kpis { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 5px; }
   .rc-day-kpis > div { padding: 7px; }
   .rc-editor-actions { align-items: stretch; flex-direction: column; }
   .rc-editor-actions .button { width: 100%; }
