@@ -137,6 +137,7 @@
 .rc-refrigerated-badge { display: inline-flex; align-items: center; justify-content: center; margin-left: 3px; color: #168bc5; vertical-align: -2px; }
 .rc-calendar-day .rc-calendar-refrigerated { display: inline-flex; align-items: center; gap: 3px; color: #168bc5; background: color-mix(in srgb, #38bdf8 12%, var(--surface)); }
 .rc-calendar-day .rc-calendar-not-redeemed { color: #c34b4b; background: color-mix(in srgb, #ef4444 11%, var(--surface)); }
+.rc-calendar-day .rc-calendar-double-trip { display: inline-flex; align-items: center; gap: 3px; color: var(--blue); background: color-mix(in srgb, var(--blue) 11%, var(--surface)); }
 .rc-dot-not-redeemed { background: #d85858; }
 
 .rc-record-main .rc-not-redeemed-pill, .rc-not-redeemed-pill { margin-left: 4px; background: color-mix(in srgb, #ef4444 12%, var(--surface)); color: #c34b4b; }

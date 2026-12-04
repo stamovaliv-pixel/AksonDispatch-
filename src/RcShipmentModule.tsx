@@ -203,10 +203,11 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
     if (page === 'shipment') void loadShipments()
     if (page === 'schedules') void loadSchedules()
   }, [page, month.getTime(), profile.id])
-  // For today and future dates, generate scheduled rows on first opening.
-  // Past dates remain manual to avoid retroactively creating historical trips.
+  // For today and future dates, synchronize schedule-backed rows on first opening.
+  // Existing planned rows are updated with the current route/flags; completed field data is preserved.
+  // Past dates remain untouched to avoid retroactively changing historical trips.
   useEffect(() => {
-    if (page !== 'shipment' || !canCreate || !supabase || selectedDate < todayMsk() || selectedRows.some((row) => !row.is_extra)) return
+    if (page !== 'shipment' || !canCreate || !supabase || selectedDate < todayMsk()) return
     if (autoPlanAttempted.current.has(selectedDate)) return
     autoPlanAttempted.current.add(selectedDate)
     let active = true
@@ -214,15 +215,19 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
       setGenerating(true)
       const { data, error } = await supabase.rpc('generate_rc_shipment_plan', { p_shipment_date: selectedDate })
       if (!active) return
-      if (error) onError(`Не удалось автоматически сформировать план: ${error.message}`)
-      else if (Number((data as any)?.inserted ?? 0) > 0) {
-        onNotice(`По графику автоматически добавлено рейсов: ${Number((data as any).inserted)}.`)
-        await loadShipments()
+      if (error) onError(`Не удалось автоматически синхронизировать план: ${error.message}`)
+      else {
+        const inserted = Number((data as any)?.inserted ?? 0)
+        const updated = Number((data as any)?.updated ?? 0)
+        if (inserted + updated > 0) {
+          onNotice(`План на ${dateShort(selectedDate)} синхронизирован: добавлено ${inserted}, обновлено ${updated}.`)
+          await loadShipments()
+        }
       }
       if (active) setGenerating(false)
     })()
     return () => { active = false }
-  }, [page, canCreate, selectedDate, selectedRows.map((row) => row.id).join('|')])
+  }, [page, canCreate, selectedDate])
   useEffect(() => {
     if (selectedRows.length && !selectedRows.some((row) => row.id === selectedShipmentId)) setSelectedShipmentId(selectedRows[0].id)
     if (!selectedRows.length) { setSelectedShipmentId(null); setDraft(null) }
@@ -281,8 +286,11 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
     const { data, error } = await supabase.rpc('generate_rc_shipment_plan', { p_shipment_date: selectedDate })
     if (error) onError(`Не удалось сформировать план на ${dateShort(selectedDate)}: ${error.message}`)
     else {
-      const count = Number((data as any)?.inserted ?? 0)
-      onNotice(count ? `Добавлено плановых рейсов: ${count}.` : 'Новых плановых рейсов нет: проверьте график на этот день или строки уже сформированы.')
+      const inserted = Number((data as any)?.inserted ?? 0)
+      const updated = Number((data as any)?.updated ?? 0)
+      onNotice(inserted + updated
+        ? `План синхронизирован: добавлено ${inserted}, обновлено ${updated} рейсов.`
+        : 'Изменений нет: план уже соответствует графику или на этот день нет машин.')
       await loadShipments()
     }
     setGenerating(false)
@@ -432,7 +440,13 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
     setScheduleSaving(true)
     const { error } = await supabase.from('rc_shipment_schedules').upsert(payload, { onConflict: 'business_unit_id,weekday' })
     if (error) onError(`Не удалось сохранить график машин: ${error.message}`)
-    else { onNotice('График машин сохранён. Новые значения применятся при формировании будущих дат; созданные рейсы не изменятся.'); await loadSchedules() }
+    else {
+      // Force a fresh sync when the user returns to the calendar. The SQL generator
+      // upserts only schedule-derived fields and leaves dispatcher/shift data intact.
+      autoPlanAttempted.current.clear()
+      onNotice('График машин сохранён. При возврате в календарь план текущих и будущих дат будет синхронизирован с новыми маршрутами.')
+      await loadSchedules()
+    }
     setScheduleSaving(false)
   }
 
@@ -461,9 +475,9 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
     </div>
   </div>
 
-  if (page === 'schedules') return <div className="rc-module-content"><div className="rc-module-intro"><span className="rc-eyebrow">РАСПРЕДЕЛИТЕЛЬНЫЙ ЦЕНТР</span><h2>Графики машин</h2><p>Плановое количество машин для каждой БЕ по дням недели. Для каждой БЕ и дня можно задать сдвоенный маршрут с промежуточной точкой и включить рефрижератор. План автоматически применяется при формировании будущих дат.</p></div>
+  if (page === 'schedules') return <div className="rc-module-content"><div className="rc-module-intro"><span className="rc-eyebrow">РАСПРЕДЕЛИТЕЛЬНЫЙ ЦЕНТР</span><h2>Графики машин</h2><p>Плановое количество машин для каждой БЕ по дням недели. Для каждой БЕ и дня можно задать сдвоенный маршрут с промежуточной точкой и включить рефрижератор. При открытии текущих и будущих дат календарь сверяет рейсы с актуальным графиком.</p></div>
     {!canManageSchedules && <div className="rc-readonly-note"><ShieldCheck size={16}/> Графики доступны для просмотра. Изменять план могут диспетчер, руководитель РЦ и администраторы.</div>}
-    <section className="surface-card rc-schedule-card"><div className="rc-schedule-toolbar"><div><strong>Недельный план по БЕ</strong><small>План применяется при формировании новых дат. Уже созданные рейсы не изменяются.</small></div><button className="button button-primary" onClick={() => void saveSchedules()} disabled={!canManageSchedules || scheduleSaving || scheduleLoading || !units.length}><Save size={14}/>{scheduleSaving ? 'Сохраняем…' : 'Сохранить график'}</button></div>
+    <section className="surface-card rc-schedule-card"><div className="rc-schedule-toolbar"><div><strong>Недельный план по БЕ</strong><small>После сохранения графика маршруты текущих и будущих дат обновятся при возврате в календарь. Данные отгрузки сохраняются.</small></div><button className="button button-primary" onClick={() => void saveSchedules()} disabled={!canManageSchedules || scheduleSaving || scheduleLoading || !units.length}><Save size={14}/>{scheduleSaving ? 'Сохраняем…' : 'Сохранить график'}</button></div>
       {scheduleLoading ? <div className="rc-loading"><RefreshCw size={17}/> Загружаем графики…</div> : !units.length ? <div className="rc-empty-state">В справочнике пока нет активных бизнес-единиц.</div> : <div className="rc-schedule-units">{units.map((unit) => <div className="rc-schedule-unit" key={unit.id}><div className="rc-schedule-unit-title"><strong>{unit.name}</strong><span>{unit.code}</span><small>БЕ — конечная точка маршрута</small></div><div className="rc-schedule-grid"><div className="rc-schedule-grid-head"><span>День недели</span><span>Машин</span><span>Плановое время</span><span>Признаки</span></div>{weekdays.map((day, index) => { const row = scheduleValue(unit.id, index + 1); return <div className="rc-schedule-day-wrap" key={day}><div className="rc-schedule-grid-row"><strong>{day}</strong><input aria-label={`${unit.name}: машин в ${day}`} type="number" min="0" max="300" step="1" value={row.machine_count} disabled={!canManageSchedules} onChange={(e) => changeSchedule(unit.id, index + 1, { machine_count: Number(e.target.value) || 0, is_active: true })}/><input aria-label={`${unit.name}: плановое время в ${day}`} type="text" placeholder="к 19:00" value={row.planned_time} maxLength={80} disabled={!canManageSchedules} onChange={(e) => changeSchedule(unit.id, index + 1, { planned_time: e.target.value })}/><div className="rc-schedule-flags"><button type="button" className={`rc-flag-icon-button rc-flag-double-trip ${row.is_double_trip ? 'is-active' : ''}`} title={row.is_double_trip ? 'Отключить сдвоенный маршрут' : 'Настроить сдвоенный маршрут'} aria-label={`Сдвоенный маршрут: ${unit.name}, ${day}`} aria-pressed={row.is_double_trip} disabled={!canManageSchedules} onClick={() => changeSchedule(unit.id, index + 1, { is_double_trip: !row.is_double_trip, intermediate_business_unit_id: row.is_double_trip ? null : row.intermediate_business_unit_id })}><Route size={16}/></button><button type="button" className={`rc-flag-icon-button rc-flag-refrigerated ${row.is_refrigerated ? 'is-active' : ''}`} title={row.is_refrigerated ? 'Отключить рефрижератор' : 'Включить рефрижератор'} aria-label={`Рефрижератор: ${unit.name}, ${day}`} aria-pressed={row.is_refrigerated} disabled={!canManageSchedules} onClick={() => changeSchedule(unit.id, index + 1, { is_refrigerated: !row.is_refrigerated })}><Snowflake size={16}/></button></div></div>{row.is_double_trip && <div className="rc-schedule-intermediate"><label>Промежуточная БЕ (откуда едет машина)<select value={row.intermediate_business_unit_id || ''} disabled={!canManageSchedules} onChange={(e) => changeSchedule(unit.id, index + 1, { intermediate_business_unit_id: e.target.value || null })}><option value="">Выберите промежуточную БЕ</option>{units.filter((candidate) => candidate.id !== unit.id).map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.code} · {candidate.name}</option>)}</select></label><small>Маршрут: {row.intermediate_business_unit_id ? `${units.find((candidate) => candidate.id === row.intermediate_business_unit_id)?.name || 'Промежуточная БЕ'} → ${unit.name}` : `… → ${unit.name}`}</small></div>}</div>})}</div></div>)}</div>}
     </section>
   </div>
@@ -489,14 +503,15 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
           const extras = rows.filter((row) => row.is_extra).length
           const notRedeemed = rows.filter((row) => row.is_not_redeemed).length
           const refrigerated = rows.filter((row) => row.is_refrigerated).length
+          const doubleTrips = rows.filter((row) => row.is_double_trip).length
           const complete = rows.filter(dispatcherDone).length
           const isSelected = date === selectedDate
           return <button type="button" key={date} className={`rc-calendar-day ${!isCurrentMonth ? 'outside' : ''} ${isSelected ? 'selected' : ''} ${date === todayMsk() ? 'today' : ''}`} onClick={() => { if (date === selectedDate || !confirmDiscardDraft()) return; if (!isCurrentMonth) setMonth(new Date(day.getFullYear(), day.getMonth(), 1)); setSelectedDate(date); setSelectedShipmentId(null); setShowExtraForm(false) }}>
             <span className="rc-calendar-day-number">{day.getDate()}</span>
-            {rows.length ? <><strong>{rows.length} {rows.length === 1 ? 'рейс' : rows.length < 5 ? 'рейса' : 'рейсов'}</strong><small>{complete}/{rows.length} заполнено</small>{extras > 0 && <em>Доп: {extras}</em>}{notRedeemed > 0 && <em className="rc-calendar-not-redeemed">Не выкуплен: {notRedeemed}</em>}{refrigerated > 0 && <em className="rc-calendar-refrigerated"><Snowflake size={9}/> {refrigerated}</em>}</> : <small className="rc-calendar-no-plan">Нет плана</small>}
+            {rows.length ? <><strong>{rows.length} {rows.length === 1 ? 'рейс' : rows.length < 5 ? 'рейса' : 'рейсов'}</strong><small>{complete}/{rows.length} заполнено</small>{extras > 0 && <em>Доп: {extras}</em>}{notRedeemed > 0 && <em className="rc-calendar-not-redeemed">Не выкуплен: {notRedeemed}</em>}{refrigerated > 0 && <em className="rc-calendar-refrigerated"><Snowflake size={9}/> {refrigerated}</em>}{doubleTrips > 0 && <em className="rc-calendar-double-trip" title="Сдвоенные маршруты"><Route size={9}/> Сдвоенных: {doubleTrips}</em>}</> : <small className="rc-calendar-no-plan">Нет плана</small>}
           </button>
         })}</div>
-        <div className="rc-calendar-legend"><span><i className="rc-legend-dot rc-dot-complete"/> Данные диспетчера внесены</span><span><i className="rc-legend-dot rc-dot-extra"/> Дополнительный рейс</span><span><i className="rc-legend-dot rc-dot-not-redeemed"/> Не выкуплен</span><span><Snowflake size={10}/> Рефрижератор</span></div>
+        <div className="rc-calendar-legend"><span><i className="rc-legend-dot rc-dot-complete"/> Данные диспетчера внесены</span><span><i className="rc-legend-dot rc-dot-extra"/> Дополнительный рейс</span><span><i className="rc-legend-dot rc-dot-not-redeemed"/> Не выкуплен</span><span><Snowflake size={10}/> Рефрижератор</span><span><Route size={10}/> Сдвоенный маршрут</span></div>
       </section>
 
       <section className="rc-selected-day-panel">
