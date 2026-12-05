@@ -43,6 +43,29 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .icon-button:hover { color: var(--primary); border-color: #f2b9bc; background: #fff9f9; }
 .icon-button.small { width: 30px; height: 30px; border-radius: 8px; }
 .icon-button:disabled { opacity: .35; }
+
+/* DockSlot booking state in the transport requests list. The indicator uses
+   the persisted DockSlot booking UUID as the source of truth. */
+.icon-button.dockslot-booking-status.is-booked {
+  color: #15803d;
+  border-color: rgba(21, 128, 61, .38);
+  background: rgba(22, 163, 74, .08);
+}
+.icon-button.dockslot-booking-status.is-booked:hover {
+  color: #166534;
+  border-color: rgba(21, 128, 61, .62);
+  background: rgba(22, 163, 74, .14);
+}
+.icon-button.dockslot-booking-status.is-not-booked {
+  color: #dc2626;
+  border-color: rgba(220, 38, 38, .38);
+  background: rgba(220, 38, 38, .07);
+}
+.icon-button.dockslot-booking-status.is-not-booked:hover {
+  color: #b91c1c;
+  border-color: rgba(220, 38, 38, .62);
+  background: rgba(220, 38, 38, .13);
+}
 .profile-chip { gap: 9px; padding: 4px 2px 4px 7px; }
 .profile-chip > div:nth-child(2) strong { display: block; font-size: 12px; }
 .profile-chip > div:nth-child(2) small { display: block; color: var(--muted); font-size: 10px; margin-top: 2px; }
