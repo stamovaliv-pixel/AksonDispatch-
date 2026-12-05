@@ -1,0 +1,5 @@
+[functions.puls-dockslot]
+verify_jwt = true
+
+[functions.dockslot-webhook]
+verify_jwt = false

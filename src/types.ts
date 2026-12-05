@@ -57,6 +57,14 @@ export interface TransportRequest {
   updated_at?: string
   transport_task_number?: string | null
   request_comment?: string | null
+  rc_arrival_slot_date?: string | null
+  rc_arrival_slot_hour?: number | null
+  rc_arrival_slot_source?: 'dockslot' | 'puls_evening' | null
+  dockslot_booking_id?: string | null
+  dockslot_arrival_date?: string | null
+  dockslot_slot_hour?: number | null
+  dockslot_sync_status?: 'not_required' | 'pending' | 'booked' | 'error' | 'cancelled'
+  dockslot_sync_error?: string | null
   profiles?: { username: string } | null
   business_units?: { code: string; name: string } | null
   request_cargo?: CargoLine[]

@@ -2039,3 +2039,17 @@ html[data-theme="dark"] .portal-instruction-link:hover, html[data-theme="dark"] 
 .portal-module-item:disabled { cursor: default; opacity: .7; }
 html[data-theme="dark"] .portal-module-item.ready { color: var(--text); border-color: var(--border); background: var(--surface); }
 html[data-theme="dark"] .portal-module-item.ready:hover { border-color: #355b7c; background: rgba(50,112,164,.10); }
+
+
+/* DockSlot synchronized arrival-slot picker */
+.slot-option {
+  display:flex; align-items:center; gap:12px; padding:13px 15px;
+  border:1px solid var(--color-border, #dbe2ea); border-radius:12px;
+  background:var(--surface, #fff); cursor:pointer; transition:border-color .15s, background .15s;
+}
+.slot-option input { accent-color:var(--color-primary, #398ac4); }
+.slot-option strong { color:var(--color-text, inherit); font-size:14px; }
+.slot-option small { margin-left:auto; color:var(--color-text-muted, #718096); }
+.slot-option.selected { border-color:var(--color-primary, #398ac4); background:rgba(57,138,196,.07); }
+
+.request-arrival-slot { display:block; margin-top:4px; color:var(--color-primary, #398ac4); font-size:12px; font-weight:600; }

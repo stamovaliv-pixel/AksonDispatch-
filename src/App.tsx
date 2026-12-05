@@ -154,6 +154,7 @@ function App() {
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [dockSlotPicker, setDockSlotPicker] = useState<{ request: TransportRequest | null; slots: Array<{slot_hour:number;time:string;remaining:number;external?:boolean}>; selected: number | null; loading: boolean; saving: boolean }>({ request: null, slots: [], selected: null, loading: false, saving: false })
   const [notice, setNotice] = useState('')
   const [notifications, setNotifications] = useState<UserNotification[]>([])
   const [notificationPanelOpen, setNotificationPanelOpen] = useState(false)
@@ -868,6 +869,12 @@ function App() {
       const { error: removeError } = await supabase.storage.from('dispatch-files').remove([request.registry_file_path])
       if (removeError) console.warn('Не удалось удалить заменённый реестр:', removeError.message)
     }
+    if (request.status === 'confirmed' && request.dockslot_booking_id && request.dockslot_slot_hour !== null && request.dockslot_slot_hour !== undefined) {
+      const { error: syncError } = await supabase.functions.invoke('puls-dockslot', {
+        body: { action: 'update', request_id: request.id, slot_hour: request.dockslot_slot_hour }
+      })
+      if (syncError) setError(`Реестр загружен в ПУЛЬС, но не синхронизирован с DockSlot: ${syncError.message}`)
+    }
     setNotice(`Реестр заявки №${request.request_no} загружен.`)
     await loadData()
     if (staff) await loadHistory()
@@ -988,6 +995,13 @@ function App() {
         }
       }
 
+      if (existing?.status === 'confirmed' && existing.dockslot_booking_id && existing.dockslot_slot_hour !== null && existing.dockslot_slot_hour !== undefined) {
+        const { error: syncError } = await supabase.functions.invoke('puls-dockslot', {
+          body: { action: 'update', request_id: existing.id, slot_hour: existing.dockslot_slot_hour }
+        })
+        if (syncError) setError(`Заявка сохранена, но изменения не синхронизированы с DockSlot: ${syncError.message}`)
+      }
+
       const savedDate = new Date(`${payload.transport_date}T00:00:00`)
       const savedMonth = new Date(savedDate.getFullYear(), savedDate.getMonth(), 1)
       const calendarLastDay = new Date(today); calendarLastDay.setDate(calendarLastDay.getDate() + 29)
@@ -1001,6 +1015,46 @@ function App() {
     finally { setSaving(false) }
   }
 
+  async function openDockSlotPicker(request: TransportRequest) {
+    if (!supabase) return
+    setDockSlotPicker({ request, slots: [], selected: null, loading: true, saving: false })
+    const { data, error: invokeError } = await supabase.functions.invoke('puls-dockslot', {
+      body: { action: 'availability', request_id: request.id }
+    })
+    if (invokeError || !data || data.error) {
+      setDockSlotPicker({ request: null, slots: [], selected: null, loading: false, saving: false })
+      setError(data?.error || invokeError?.message || 'Не удалось получить свободные слоты DockSlot.')
+      return
+    }
+    const dockSlots = Array.isArray(data.slots) ? data.slots : []
+    const standardEndHour = Number(data.standard_end_hour ?? 16)
+    // DockSlot includes a message when the RC is closed or the date is excluded.
+    // External evening hours are allowed only on otherwise open receiving days.
+    const canAcceptExternalHours = !data.message
+    const eveningSlots = (canAcceptExternalHours ? [17, 18, 19, 20] : []).filter((hour) => hour > standardEndHour).map((hour) => ({
+      slot_hour: hour, time: `${String(hour).padStart(2, '0')}:00–${String(hour + 1).padStart(2, '0')}:00`, remaining: 0, external: true
+    }))
+    const slots = [...dockSlots, ...eveningSlots]
+    setDockSlotPicker({ request, slots, selected: slots.find((slot) => slot.slot_hour === request.rc_arrival_slot_hour)?.slot_hour ?? slots[0]?.slot_hour ?? null, loading: false, saving: false })
+  }
+
+  async function saveDockSlotSelection() {
+    if (!supabase || !dockSlotPicker.request || dockSlotPicker.selected === null) return
+    setDockSlotPicker((current) => ({ ...current, saving: true }))
+    const action = dockSlotPicker.request.dockslot_booking_id ? 'update' : 'reserve'
+    const { data, error: invokeError } = await supabase.functions.invoke('puls-dockslot', {
+      body: { action, request_id: dockSlotPicker.request.id, slot_hour: dockSlotPicker.selected }
+    })
+    if (invokeError || !data || data.error) {
+      setDockSlotPicker((current) => ({ ...current, saving: false }))
+      setError(data?.error || invokeError?.message || 'Не удалось сохранить бронь DockSlot.')
+      return
+    }
+    setDockSlotPicker({ request: null, slots: [], selected: null, loading: false, saving: false })
+    setNotice(`Слот РЦ ${String(data.slot_hour).padStart(2, '0')}:00–${String(Number(data.slot_hour) + 1).padStart(2, '0')}:00 на ${data.arrival_date} забронирован в DockSlot.`)
+    await loadData()
+  }
+
   async function changeStatus(request: TransportRequest, status: RequestStatus) {
     if (!supabase || !profile) return
     const canStaffChange = profile.role === 'dispatcher' || profile.role === 'admin'
@@ -1010,7 +1064,23 @@ function App() {
     const { data: updated, error: updateError } = await supabase.from('transport_requests').update({ status }).eq('id', request.id).select('id,status').maybeSingle()
     if (updateError) setError(updateError.message)
     else if (!updated) setError('Статус не изменён: база данных не разрешила обновление этой заявки.')
-    else { setNotice(`Статус заявки №${request.request_no} изменён и сохранён в Supabase.`); await loadData(); if (profile.role === 'dispatcher' || profile.role === 'admin') await loadHistory() }
+    else {
+      setNotice(`Статус заявки №${request.request_no} изменён и сохранён в Supabase.`)
+      await loadData()
+      if (profile.role === 'dispatcher' || profile.role === 'admin') await loadHistory()
+      const sourceUnit = units.find((unit) => unit.id === request.business_unit_id)
+      const destinationUnit = units.find((unit) => unit.id === request.to_unit_id)
+      const isRcAddress = !request.to_unit_id && !!request.to_other_address && units.some((unit) =>
+        unit.kind === 'RC' && !!unit.address && unit.address.trim().toLowerCase().replace(/\s+/g, ' ') === request.to_other_address!.trim().toLowerCase().replace(/\s+/g, ' ')
+      )
+      if (status === 'confirmed' && sourceUnit?.kind === 'BE' && (destinationUnit?.kind === 'RC' || isRcAddress)) {
+        await openDockSlotPicker({ ...request, status: 'confirmed' })
+      }
+      if (status === 'cancelled' && request.dockslot_booking_id) {
+        const { error: cancelError } = await supabase.functions.invoke('puls-dockslot', { body: { action: 'cancel', request_id: request.id } })
+        if (cancelError) setError(`Заявка отменена, но бронь DockSlot требует проверки: ${cancelError.message}`)
+      }
+    }
   }
 
   async function cancelRequest(request: TransportRequest) {
@@ -1270,7 +1340,7 @@ function App() {
         {view === 'portal-home' && isPortalOnly && <PortalLandingView role={portalRoleOf(profile)} modules={visiblePortalModules} onOpenModule={(key) => { if (key === 'rc-shipment') setView('rc-shipment'); else if (key === 'warehouse-logistics' && fuelModuleRole) setView('fuel-limits') }} />}
         {!isPortalOnly && view === 'overview' && profile.role !== 'customer' && <OverviewView profile={profile} requests={ownRequests} occupancy={occupancy} units={units} onNavigate={setView} onRequest={() => setRequestModal({ open: true })} onOpenRequest={(request) => setRequestModal({ open: true, request })} onSelectFilter={(filter) => { setRequesterFilter(''); setFromFilter(''); setToFilter(''); setStatusFilter(filter); setShowCancelled(filter === 'all' || filter === 'cancelled'); setView('requests') }} />}
         {!isPortalOnly && view === 'calendar' && <CalendarView days={calendarDays} requests={ownRequests} allRequests={requests} searchRequests={searchRequests} slots={calendarSlots} occupancy={occupancy} selectedDay={selectedDay} setSelectedDay={setSelectedDay} profile={profile} units={units} minCreateDate={iso(new Date(today.getFullYear(), today.getMonth(), today.getDate() + (profile.role === 'customer' ? (Number(bookingAdvanceDays) || 0) : 0)))} reserveSlotLimit={Number(reserveSlotLimit) || 0} showPrevious30Days={showPrevious30Days} setShowPrevious30Days={setShowPrevious30Days} onCreate={(slot, date) => setRequestModal({ open: true, slot, date })} onOpen={(request) => setRequestModal({ open: true, request })} onCancel={cancelRequest} onDownloadRegistry={(path, name) => downloadPrivateFile(path, name)} onExportCsv={exportSelectedRequestsCsv} onExportRegistries={exportSelectedRegistries} />}
-        {!isPortalOnly && view === 'requests' && <RequestsView requests={visibleRequests} units={units} profile={profile} requesterFilter={requesterFilter} setRequesterFilter={setRequesterFilter} fromFilter={fromFilter} setFromFilter={setFromFilter} toFilter={toFilter} setToFilter={setToFilter} statusFilter={statusFilter} setStatusFilter={setStatusFilter} showCancelled={showCancelled} setShowCancelled={setShowCancelled} onStatus={changeStatus} onEdit={(request) => setRequestModal({ open: true, request })} onCancel={cancelRequest} onDownloadRegistry={(path, name) => downloadPrivateFile(path, name)} />}
+        {!isPortalOnly && view === 'requests' && <RequestsView requests={visibleRequests} units={units} profile={profile} requesterFilter={requesterFilter} setRequesterFilter={setRequesterFilter} fromFilter={fromFilter} setFromFilter={setFromFilter} toFilter={toFilter} setToFilter={setToFilter} statusFilter={statusFilter} setStatusFilter={setStatusFilter} showCancelled={showCancelled} setShowCancelled={setShowCancelled} onStatus={changeStatus} onBookSlot={openDockSlotPicker} onEdit={(request) => setRequestModal({ open: true, request })} onCancel={cancelRequest} onDownloadRegistry={(path, name) => downloadPrivateFile(path, name)} />}
         {!isPortalOnly && view === 'stats-journal' && canAccessStatisticsJournal(profile) && <StatisticsJournalView
           month={statisticsMonth} setMonth={(next) => { setStatisticsMonth(new Date(next.getFullYear(), next.getMonth(), 1)); setStatisticsSelectedDate(iso(new Date(next.getFullYear(), next.getMonth(), 1))) }}
           rows={statisticsRows} dirtyDates={statisticsDirtyDates} loading={statisticsLoading} savingDate={statisticsSavingDate}
@@ -1293,6 +1363,23 @@ function App() {
         <footer className="app-footer"><span>ПУЛЬС</span><span>Портал управления логистикой и сервисом · {new Date().getFullYear()}</span></footer>
       </main>
     </div>
+    {dockSlotPicker.request && <div className="modal-backdrop" onMouseDown={() => !dockSlotPicker.saving && setDockSlotPicker({ request: null, slots: [], selected: null, loading: false, saving: false })}>
+      <section className="request-modal" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="modal-heading">
+          <div><span className="modal-eyebrow">СИНХРОНИЗАЦИЯ С DOCKSLOT</span><h2>Слот приёмки РЦ</h2>
+            <p>Заявка №{dockSlotPicker.request.request_no} · выезд {dockSlotPicker.request.transport_date} · прибытие {(() => { const d = new Date(`${dockSlotPicker.request!.transport_date}T12:00:00Z`); d.setUTCDate(d.getUTCDate()+1); return d.toISOString().slice(0,10) })()}</p>
+          </div><button className="icon-button" onClick={() => setDockSlotPicker({ request: null, slots: [], selected: null, loading: false, saving: false })}><X size={18}/></button>
+        </div>
+        {dockSlotPicker.loading ? <div className="empty-large">Загружаем доступность DockSlot…</div> : dockSlotPicker.slots.length ? <div className="form-grid">
+          {dockSlotPicker.slots.map((slot) => <label key={slot.slot_hour} className={`slot-option ${dockSlotPicker.selected === slot.slot_hour ? "selected" : ""}`}>
+            <input type="radio" name="dockslot-slot" checked={dockSlotPicker.selected === slot.slot_hour} onChange={() => setDockSlotPicker((current) => ({ ...current, selected: slot.slot_hour }))}/>
+            <strong>{slot.time}</strong><small>{slot.external ? 'Вне стандартного графика DockSlot' : `Свободно: ${slot.remaining}`}</small>
+          </label>)}
+        </div> : <div className="empty-large">На дату прибытия свободных слотов DockSlot нет. Можно проверить позже или изменить дату перевозки.</div>}
+        <div className="modal-actions"><button className="button button-secondary" onClick={() => setDockSlotPicker({ request: null, slots: [], selected: null, loading: false, saving: false })} disabled={dockSlotPicker.saving}>Закрыть</button>
+          <button className="button button-primary" onClick={saveDockSlotSelection} disabled={dockSlotPicker.loading || dockSlotPicker.saving || dockSlotPicker.selected === null}>{dockSlotPicker.saving ? "Бронируем…" : dockSlotPicker.request.dockslot_booking_id ? "Сохранить слот" : "Забронировать"}</button></div>
+      </section>
+    </div>}
     {editingPerson && <UserEditModal person={editingPerson} units={units} draft={userEditDraft} setDraft={setUserEditDraft} onSubmit={saveUserEdit} onClose={() => setEditingPerson(null)} saving={saving} currentUserId={profile.id} canAssignSuperAdmin={isSuperAdmin} />}
     {requestModal.open && <RequestModal units={units} people={people} profile={profile} occupancy={occupancy} bookingAdvanceDays={Number(bookingAdvanceDays) || 0} request={requestModal.request} slot={requestModal.slot} initialDate={requestModal.date} onClose={() => setRequestModal({ open: false })} onSave={saveRequest} onUploadRegistry={uploadRequestRegistry} saving={saving} registryTemplateName={registryTemplateName} registryTemplatePath={registryTemplatePath} reserveSlotLimit={Number(reserveSlotLimit) || 0} onDownloadTemplate={downloadRegistryTemplate} onDownloadRegistry={(path, name) => downloadPrivateFile(path, name)} />}
     {notificationToast && <div className="notification-toast" role="status"><div className="notification-toast-icon"><Bell size={17}/></div><div className="notification-toast-copy"><strong>{notificationToast.title}</strong><span>{notificationToast.body}</span></div><button type="button" aria-label="Закрыть уведомление" onClick={() => setNotificationToast(null)}><X size={15}/></button></div>}
@@ -1838,11 +1925,11 @@ function CalendarView({ days, requests, allRequests, searchRequests, slots, occu
   </div>
 }
 
-function RequestsView({ requests, units, profile, requesterFilter, setRequesterFilter, fromFilter, setFromFilter, toFilter, setToFilter, statusFilter, setStatusFilter, showCancelled, setShowCancelled, onStatus, onEdit, onCancel, onDownloadRegistry }: {
+function RequestsView({ requests, units, profile, requesterFilter, setRequesterFilter, fromFilter, setFromFilter, toFilter, setToFilter, statusFilter, setStatusFilter, showCancelled, setShowCancelled, onStatus, onBookSlot, onEdit, onCancel, onDownloadRegistry }: {
   requests: TransportRequest[]; units: BusinessUnit[]; profile: Profile; requesterFilter: string; setRequesterFilter: (v: string) => void;
   fromFilter: string; setFromFilter: (v: string) => void; toFilter: string; setToFilter: (v: string) => void;
   statusFilter: RequestListFilter; setStatusFilter: (v: RequestListFilter) => void; showCancelled: boolean; setShowCancelled: (v: boolean) => void;
-  onStatus: (r: TransportRequest, s: RequestStatus) => void; onEdit: (r: TransportRequest) => void; onCancel: (r: TransportRequest) => void;
+  onStatus: (r: TransportRequest, s: RequestStatus) => void; onBookSlot: (r: TransportRequest) => void; onEdit: (r: TransportRequest) => void; onCancel: (r: TransportRequest) => void;
   onDownloadRegistry: (path: string | null | undefined, name?: string | null) => void
 }) {
   const canChangeStatuses = profile.role === 'dispatcher' || profile.role === 'admin'
@@ -1870,7 +1957,7 @@ function RequestsView({ requests, units, profile, requesterFilter, setRequesterF
     </section>
     {requests.length ? <section className="surface-card table-card"><div className="table-scroll"><table className="requests-table"><thead><tr><th>Заявка</th><th>Дата / слот</th><th>Маршрут</th><th>Заказчик</th><th>Параметры</th><th>Статус</th><th>Действия</th></tr></thead><tbody>{requests.map((r) => {
       const fromUnit = units.find((u) => u.id === r.from_unit_id); const toUnit = units.find((u) => u.id === r.to_unit_id)
-      return <tr key={r.id}><td><strong className="request-number">№{r.request_no}</strong><small>Транспорт</small></td><td><strong>{dateLabel(r.transport_date, { day: 'numeric', month: 'short' })}</strong><small>{r.slot_type === 'main' ? 'Основной' : 'Резервный'} слот {r.slot_number}</small></td><td><div className="table-route"><strong>{resolveUnit(units, r.from_unit_id, r.from_other_address)}</strong><ArrowRight size={13}/><strong>{resolveUnit(units, r.to_unit_id, r.to_other_address)}</strong></div><small>{r.business_units?.code || 'БЕ'}</small><small>Откуда: {r.from_unit_id ? fromUnit?.address || 'Адрес не указан' : r.from_other_address || '—'}</small><small>Куда: {r.to_unit_id ? toUnit?.address || 'Адрес не указан' : r.to_other_address || '—'}</small></td><td><strong>{r.profiles?.username || profile.username}</strong><small>{roleNames.customer}</small></td><td><strong>{r.capacity_tons} т</strong><small>{(r.request_cargo || []).map((c) => c.cargo_type === 'equipment' && c.equipment_pallet_places > 0 ? `${cargoNames[c.cargo_type]}: ${c.equipment_pallet_places} паллетомест` : cargoNames[c.cargo_type]).join(', ') || (r.loading_type === 'rear' ? 'Задняя' : 'Боковая')}{r.transport_task_number ? ` · Задание ${r.transport_task_number}` : ''}</small>{r.request_comment && <small title={r.request_comment}>{r.request_comment}</small>}</td><td>{canChangeStatuses ? <select className={`status-select ${statusClasses[r.status]}`} value={r.status} onChange={(e) => onStatus(r, e.target.value as RequestStatus)} title="Изменить статус заявки">{Object.entries(statusNames).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select> : <StatusBadge status={r.status}/>}</td><td><div className="row-actions"><button className="icon-button small" onClick={() => onEdit(r)} title="Открыть заявку для просмотра и редактирования по правам роли"><Eye size={14}/></button>{r.registry_file_path && <button className="icon-button small" onClick={() => onDownloadRegistry(r.registry_file_path, r.registry_file_name)} title={`Скачать реестр: ${r.registry_file_name || 'вложение'}`}><Download size={14}/></button>}{(canChangeStatuses && r.status !== 'cancelled' || isCustomer && r.status === 'created') && <button className="icon-button small danger-icon" onClick={() => onCancel(r)} title="Отменить заявку"><Ban size={14}/></button>}</div></td></tr>
+      return <tr key={r.id}><td><strong className="request-number">№{r.request_no}</strong><small>Транспорт</small></td><td><strong>{dateLabel(r.transport_date, { day: 'numeric', month: 'short' })}</strong><small>{r.slot_type === 'main' ? 'Основной' : 'Резервный'} слот {r.slot_number}</small></td><td><div className="table-route"><strong>{resolveUnit(units, r.from_unit_id, r.from_other_address)}</strong><ArrowRight size={13}/><strong>{resolveUnit(units, r.to_unit_id, r.to_other_address)}</strong></div><small>{r.business_units?.code || 'БЕ'}</small><small>Откуда: {r.from_unit_id ? fromUnit?.address || 'Адрес не указан' : r.from_other_address || '—'}</small><small>Куда: {r.to_unit_id ? toUnit?.address || 'Адрес не указан' : r.to_other_address || '—'}</small></td><td><strong>{r.profiles?.username || profile.username}</strong><small>{roleNames.customer}</small></td><td><strong>{r.capacity_tons} т</strong><small>{(r.request_cargo || []).map((c) => c.cargo_type === 'equipment' && c.equipment_pallet_places > 0 ? `${cargoNames[c.cargo_type]}: ${c.equipment_pallet_places} паллетомест` : cargoNames[c.cargo_type]).join(', ') || (r.loading_type === 'rear' ? 'Задняя' : 'Боковая')}{r.transport_task_number ? ` · Задание ${r.transport_task_number}` : ''}</small>{r.request_comment && <small title={r.request_comment}>{r.request_comment}</small>}{r.rc_arrival_slot_date && r.rc_arrival_slot_hour !== null && r.rc_arrival_slot_hour !== undefined && <small className="request-arrival-slot">РЦ: {r.rc_arrival_slot_date} · {String(r.rc_arrival_slot_hour).padStart(2, '0')}:00–{String(r.rc_arrival_slot_hour + 1).padStart(2, '0')}:00{r.rc_arrival_slot_source === 'puls_evening' ? ' · вне стандартного графика' : ' · DockSlot'}</small>}</td><td>{canChangeStatuses ? <select className={`status-select ${statusClasses[r.status]}`} value={r.status} onChange={(e) => onStatus(r, e.target.value as RequestStatus)} title="Изменить статус заявки">{Object.entries(statusNames).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select> : <StatusBadge status={r.status}/>}</td><td><div className="row-actions"><button className="icon-button small" onClick={() => onEdit(r)} title="Открыть заявку для просмотра и редактирования по правам роли"><Eye size={14}/></button>{canChangeStatuses && r.status === "confirmed" && <button className="icon-button small" onClick={() => onBookSlot(r)} title={r.dockslot_booking_id ? "Изменить слот РЦ в DockSlot" : "Забронировать слот РЦ в DockSlot"}><CalendarClock size={14}/></button>}{r.registry_file_path && <button className="icon-button small" onClick={() => onDownloadRegistry(r.registry_file_path, r.registry_file_name)} title={`Скачать реестр: ${r.registry_file_name || 'вложение'}`}><Download size={14}/></button>}{(canChangeStatuses && r.status !== 'cancelled' || isCustomer && r.status === 'created') && <button className="icon-button small danger-icon" onClick={() => onCancel(r)} title="Отменить заявку"><Ban size={14}/></button>}</div></td></tr>
     })}</tbody></table></div></section> : <section className="surface-card empty-large"><EmptyState icon={Search} title="Заявки не найдены" text="Измените параметры фильтра или выберите другой статус."/></section>}
   </div>
 }

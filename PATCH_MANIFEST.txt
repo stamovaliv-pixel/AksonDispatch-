@@ -1,0 +1,25 @@
+PATCH FOR: AksonDispatch--main
+Base: original user-uploaded PULSE project archive (AksonDispatch--main (3)(2).zip)
+Purpose: PULSE side of PULSE <-> DockSlot integration
+
+Apply instructions:
+1. Extract this archive into the existing AksonDispatch--main project root.
+2. Preserve folder structure; replace existing files at matching paths.
+3. Files marked NEW are added; files marked REPLACE replace the existing version.
+4. Do not copy the PATCH_MANIFEST.txt into source folders; it is only an inventory.
+5. Run migration 0031_dockslot_integration.sql once in the PULSE Supabase SQL Editor.
+6. Deploy the two Edge Functions listed below through Supabase Dashboard (Via Editor).
+
+Function deployment settings:
+- puls-dockslot: Verify JWT ON.
+- dockslot-webhook: Verify JWT OFF; it authenticates via x-dockslot-webhook-secret.
+
+Included files:
+NEW      README_PULS_DOCKSLOT_INTEGRATION_RU.md
+REPLACE  src/App.tsx
+REPLACE  src/style.css
+REPLACE  src/types.ts
+NEW      supabase/config.toml
+NEW      supabase/functions/dockslot-webhook/index.ts
+NEW      supabase/functions/puls-dockslot/index.ts
+NEW      supabase/migrations/0031_dockslot_integration.sql
