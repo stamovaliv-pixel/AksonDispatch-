@@ -61,6 +61,17 @@ button:disabled { opacity: .55; cursor: not-allowed; }
   border-color: rgba(220, 38, 38, .38);
   background: rgba(220, 38, 38, .07);
 }
+.icon-button.dockslot-booking-status.is-not-booked {
+  animation: dockslot-booking-alert-pulse 1.65s ease-in-out infinite;
+}
+@keyframes dockslot-booking-alert-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); }
+  50% { box-shadow: 0 0 0 4px rgba(220, 38, 38, .16), 0 0 12px rgba(220, 38, 38, .18); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .icon-button.dockslot-booking-status.is-not-booked { animation: none; }
+}
+
 .icon-button.dockslot-booking-status.is-not-booked:hover {
   color: #b91c1c;
   border-color: rgba(220, 38, 38, .62);
@@ -145,6 +156,33 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: 13px; padding: 14px 16px; min-height: 130px; box-shadow: var(--shadow); }
 /* Interactive overview cards and upcoming request rows */
 .stat-card-button { width: 100%; text-align: left; font: inherit; color: var(--text); cursor: pointer; transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease; }
+.stat-card-button { position: relative; }
+.dockslot-overview-indicator {
+  position: absolute;
+  top: 13px;
+  right: 14px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  z-index: 1;
+}
+.dockslot-overview-indicator.is-pending {
+  background: #ef4444;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, .12), 0 0 10px rgba(239, 68, 68, .42);
+  animation: dockslot-overview-alert-pulse 1.45s ease-in-out infinite;
+}
+.dockslot-overview-indicator.is-booked {
+  background: #22a06b;
+  box-shadow: 0 0 0 3px rgba(34, 160, 107, .11);
+}
+@keyframes dockslot-overview-alert-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); box-shadow: 0 0 0 3px rgba(239, 68, 68, .12), 0 0 8px rgba(239, 68, 68, .30); }
+  50% { opacity: .58; transform: scale(.82); box-shadow: 0 0 0 5px rgba(239, 68, 68, .08), 0 0 15px rgba(239, 68, 68, .48); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dockslot-overview-indicator.is-pending { animation: none; }
+}
+
 .stat-card-button:hover { transform: translateY(-2px); border-color: rgba(206, 44, 53, .34); box-shadow: 0 8px 20px rgba(28, 44, 64, .09); }
 .stat-card-button:focus-visible, .upcoming-row-button:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
 .upcoming-row-button { width: 100%; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; transition: background .15s ease; }
