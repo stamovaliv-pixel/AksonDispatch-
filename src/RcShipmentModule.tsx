@@ -67,67 +67,108 @@ const num = (value: number | null | undefined) => value === null || value === un
 const normalizeTime = (value: string | null | undefined) => value ? value.slice(0, 5) : ''
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'Не удалось выполнить операцию.'
 
-const renderReportSheetToPng = (element: HTMLElement): Promise<Blob> => new Promise((resolve, reject) => {
-  const bounds = element.getBoundingClientRect()
-  const width = Math.ceil(Math.max(bounds.width, element.scrollWidth))
-  const height = Math.ceil(Math.max(bounds.height, element.scrollHeight))
-  if (!width || !height) {
-    reject(new Error('Не удалось определить размер отчёта.'))
-    return
-  }
-
-  const clone = element.cloneNode(true) as HTMLElement
-  const originalNodes = [element, ...Array.from(element.querySelectorAll<HTMLElement>('*'))]
-  const clonedNodes = [clone, ...Array.from(clone.querySelectorAll<HTMLElement>('*'))]
-  originalNodes.forEach((original, index) => {
-    const computed = window.getComputedStyle(original)
-    const target = clonedNodes[index] as HTMLElement
-    for (let propertyIndex = 0; propertyIndex < computed.length; propertyIndex += 1) {
-      const property = computed.item(propertyIndex)
-      target.style.setProperty(property, computed.getPropertyValue(property), computed.getPropertyPriority(property))
-    }
+const withTimeout = <T,>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> =>
+  new Promise<T>((resolve, reject) => {
+    const timeoutId = window.setTimeout(() => reject(new Error(message)), timeoutMs)
+    promise.then(
+      (value) => { window.clearTimeout(timeoutId); resolve(value) },
+      (error) => { window.clearTimeout(timeoutId); reject(error) }
+    )
   })
 
-  clone.style.setProperty('box-sizing', 'border-box', 'important')
-  clone.style.setProperty('width', `${width}px`, 'important')
-  clone.style.setProperty('height', `${height}px`, 'important')
-  clone.style.setProperty('max-width', 'none', 'important')
-  clone.style.setProperty('max-height', 'none', 'important')
-  clone.style.setProperty('margin', '0', 'important')
-  clone.style.setProperty('overflow', 'visible', 'important')
-  clone.style.setProperty('transform', 'none', 'important')
-
-  const markup = new XMLSerializer().serializeToString(clone)
-  const scale = Math.min(2, 12000 / Math.max(width, height), Math.sqrt(32000000 / (width * height)))
-  const outputWidth = Math.max(1, Math.round(width * scale))
-  const outputHeight = Math.max(1, Math.round(height * scale))
-  const svgMarkup = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xhtml="http://www.w3.org/1999/xhtml" width="${outputWidth}" height="${outputHeight}" viewBox="0 0 ${width} ${height}"><foreignObject x="0" y="0" width="${width}" height="${height}"><div xmlns="http://www.w3.org/1999/xhtml">${markup}</div></foreignObject></svg>`
-  const svgUrl = URL.createObjectURL(new Blob([svgMarkup], { type: 'image/svg+xml;charset=utf-8' }))
+const renderReportSheetToPng = (element: HTMLElement): Promise<Blob> => new Promise((resolve, reject) => {
+  let settled = false
+  let svgUrl = ''
+  let timeoutId = 0
   const image = new Image()
-  image.onload = () => {
-    const canvas = document.createElement('canvas')
-    canvas.width = outputWidth
-    canvas.height = outputHeight
-    const context = canvas.getContext('2d')
-    if (!context) {
-      URL.revokeObjectURL(svgUrl)
-      reject(new Error('Браузер не смог подготовить изображение отчёта.'))
+  const cleanup = () => {
+    if (timeoutId) window.clearTimeout(timeoutId)
+    image.onload = null
+    image.onerror = null
+    if (svgUrl) URL.revokeObjectURL(svgUrl)
+  }
+  const resolveOnce = (blob: Blob) => {
+    if (settled) return
+    settled = true
+    cleanup()
+    resolve(blob)
+  }
+  const rejectOnce = (error: Error) => {
+    if (settled) return
+    settled = true
+    cleanup()
+    reject(error)
+  }
+
+  timeoutId = window.setTimeout(() => {
+    rejectOnce(new Error('Формирование изображения заняло слишком много времени. Попробуйте ещё раз.'))
+  }, 12000)
+
+  try {
+    const bounds = element.getBoundingClientRect()
+    const width = Math.ceil(Math.max(bounds.width, element.scrollWidth))
+    const height = Math.ceil(Math.max(bounds.height, element.scrollHeight))
+    if (!width || !height) {
+      rejectOnce(new Error('Не удалось определить размер отчёта.'))
       return
     }
-    context.fillStyle = '#ffffff'
-    context.fillRect(0, 0, outputWidth, outputHeight)
-    context.drawImage(image, 0, 0, outputWidth, outputHeight)
-    URL.revokeObjectURL(svgUrl)
-    canvas.toBlob((blob) => {
-      if (blob) resolve(blob)
-      else reject(new Error('Не удалось сформировать PNG-изображение отчёта.'))
-    }, 'image/png')
+
+    const clone = element.cloneNode(true) as HTMLElement
+    const originalNodes = [element, ...Array.from(element.querySelectorAll<HTMLElement>('*'))]
+    const clonedNodes = [clone, ...Array.from(clone.querySelectorAll<HTMLElement>('*'))]
+    originalNodes.forEach((original, index) => {
+      const computed = window.getComputedStyle(original)
+      const target = clonedNodes[index] as HTMLElement | undefined
+      if (!target) return
+      for (let propertyIndex = 0; propertyIndex < computed.length; propertyIndex += 1) {
+        const property = computed.item(propertyIndex)
+        target.style.setProperty(property, computed.getPropertyValue(property), computed.getPropertyPriority(property))
+      }
+    })
+
+    clone.style.setProperty('box-sizing', 'border-box', 'important')
+    clone.style.setProperty('width', `${width}px`, 'important')
+    clone.style.setProperty('height', `${height}px`, 'important')
+    clone.style.setProperty('max-width', 'none', 'important')
+    clone.style.setProperty('max-height', 'none', 'important')
+    clone.style.setProperty('margin', '0', 'important')
+    clone.style.setProperty('overflow', 'visible', 'important')
+    clone.style.setProperty('transform', 'none', 'important')
+
+    const markup = new XMLSerializer().serializeToString(clone)
+    const scale = Math.min(2, 10000 / Math.max(width, height), Math.sqrt(24000000 / (width * height)))
+    const outputWidth = Math.max(1, Math.round(width * scale))
+    const outputHeight = Math.max(1, Math.round(height * scale))
+    const svgMarkup = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xhtml="http://www.w3.org/1999/xhtml" width="${outputWidth}" height="${outputHeight}" viewBox="0 0 ${width} ${height}"><foreignObject x="0" y="0" width="${width}" height="${height}"><div xmlns="http://www.w3.org/1999/xhtml">${markup}</div></foreignObject></svg>`
+    svgUrl = URL.createObjectURL(new Blob([svgMarkup], { type: 'image/svg+xml;charset=utf-8' }))
+
+    image.onload = () => {
+      if (settled) return
+      try {
+        const canvas = document.createElement('canvas')
+        canvas.width = outputWidth
+        canvas.height = outputHeight
+        const context = canvas.getContext('2d')
+        if (!context) {
+          rejectOnce(new Error('Браузер не смог подготовить изображение отчёта.'))
+          return
+        }
+        context.fillStyle = '#ffffff'
+        context.fillRect(0, 0, outputWidth, outputHeight)
+        context.drawImage(image, 0, 0, outputWidth, outputHeight)
+        canvas.toBlob((blob) => {
+          if (blob && blob.size > 0) resolveOnce(blob)
+          else rejectOnce(new Error('Не удалось сформировать PNG-изображение отчёта.'))
+        }, 'image/png')
+      } catch (error) {
+        rejectOnce(error instanceof Error ? error : new Error('Ошибка при создании изображения отчёта.'))
+      }
+    }
+    image.onerror = () => rejectOnce(new Error('Браузер не смог отобразить таблицу для копирования.'))
+    image.src = svgUrl
+  } catch (error) {
+    rejectOnce(error instanceof Error ? error : new Error('Не удалось подготовить изображение отчёта.'))
   }
-  image.onerror = () => {
-    URL.revokeObjectURL(svgUrl)
-    reject(new Error('Не удалось отобразить таблицу для копирования.'))
-  }
-  image.src = svgUrl
 })
 
 const downloadReportPng = (blob: Blob, date: string) => {
@@ -224,21 +265,28 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
     if (!sheet || copyingDailyReport) return
 
     setCopyingDailyReport(true)
-    const imageBlobPromise = renderReportSheetToPng(sheet)
     try {
+      // Keep the promised PNG in ClipboardItem so clipboard permission is requested
+      // directly from the click gesture, but never wait indefinitely for the browser.
+      const imageBlobPromise = renderReportSheetToPng(sheet)
       if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined' && window.isSecureContext) {
         try {
           const clipboardItem = new ClipboardItem({ 'image/png': imageBlobPromise })
-          await navigator.clipboard.write([clipboardItem])
+          await withTimeout(
+            navigator.clipboard.write([clipboardItem]),
+            10000,
+            'Браузер не завершил копирование изображения.'
+          )
           onNotice('Изображение итогов дня скопировано. Можно вставить его в чат сочетанием Ctrl+V.')
           return
         } catch {
           const imageBlob = await imageBlobPromise
           downloadReportPng(imageBlob, selectedDate)
-          onNotice('Браузер не разрешил запись изображения в буфер обмена. PNG сохранён на устройство.')
+          onNotice('Не удалось скопировать изображение в буфер обмена. PNG сохранён на устройство.')
           return
         }
       }
+
       const imageBlob = await imageBlobPromise
       downloadReportPng(imageBlob, selectedDate)
       onNotice('Копирование изображения недоступно в этом браузере. PNG сохранён на устройство.')
@@ -248,6 +296,7 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
       setCopyingDailyReport(false)
     }
   }
+
 
   const monthStart = new Date(month.getFullYear(), month.getMonth(), 1)
   const monthEnd = new Date(month.getFullYear(), month.getMonth() + 1, 0)
