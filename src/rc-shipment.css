@@ -724,3 +724,64 @@ html[data-theme="dark"] .rc-calendar-day em, html[data-theme="dark"] .rc-record-
     height: 12px;
   }
 }
+
+
+/* PATCH-44: improve RC calendar, selected-day list and shipment-card readability. */
+.rc-calendar-head h3,
+.rc-section-head h3 { font-size: 13px; }
+.rc-calendar-head p,
+.rc-section-head p { font-size: 10px; }
+.rc-calendar-weekdays { font-size: 9px; }
+.rc-calendar-day-number { font-size: 11px; }
+.rc-calendar-indicator b { font-size: 9px; }
+.rc-calendar-day-count { font-size: 8px; }
+.rc-day-records-head strong { font-size: 11px; }
+.rc-day-records-head span { font-size: 9px; }
+.rc-shipment-record { gap: 8px; padding-top: 8px; padding-bottom: 8px; }
+.rc-record-main { gap: 3px; }
+.rc-record-main strong { font-size: 10px; }
+.rc-record-main small { font-size: 9px; }
+.rc-record-time { font-size: 9px; }
+.rc-record-total { font-size: 11px; }
+.rc-shipment-editor { padding: 15px; }
+.rc-editor-head h3 { font-size: 14px; }
+.rc-editor-head p { font-size: 10px; }
+.rc-total-badge { font-size: 10px; }
+.rc-editor-section-title strong { font-size: 11px; }
+.rc-editor-section-title small { font-size: 9px; }
+.rc-field { font-size: 10px; gap: 5px; }
+.rc-field input,
+.rc-field select { font-size: 11px; }
+.rc-calculated-field > span { font-size: 10px; }
+.rc-calculated-field small { font-size: 8px; }
+.rc-add-extra-button {
+  background: #1677d2 !important;
+  border-color: #1677d2 !important;
+  color: #fff !important;
+}
+.rc-add-extra-button:hover:not(:disabled) {
+  background: #0f65b5 !important;
+  border-color: #0f65b5 !important;
+}
+.rc-daily-report-button {
+  background: #d94343 !important;
+  border-color: #d94343 !important;
+  color: #fff !important;
+}
+.rc-daily-report-button:hover:not(:disabled) {
+  background: #bd3030 !important;
+  border-color: #bd3030 !important;
+}
+.rc-daily-report-button:disabled { opacity: .55; }
+@media (max-width: 620px) {
+  .rc-calendar-weekdays { font-size: 8px; }
+  .rc-calendar-day-number { font-size: 10px; }
+  .rc-calendar-indicator b { font-size: 7px; }
+  .rc-day-records-head strong { font-size: 10px; }
+  .rc-record-main strong { font-size: 9px; }
+  .rc-record-main small { font-size: 8px; }
+  .rc-shipment-editor { padding: 11px; }
+  .rc-field { font-size: 9px; }
+  .rc-field input,
+  .rc-field select { font-size: 10px; }
+}
