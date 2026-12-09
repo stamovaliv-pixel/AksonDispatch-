@@ -567,9 +567,34 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
             const unit = units.find((item) => item.id === row.business_unit_id)
             const secondUnit = row.is_double_trip ? units.find((item) => item.id === row.second_business_unit_id) : null
             const active = row.id === selectedShipmentId
-            return <button type="button" key={row.id} className={`rc-shipment-record ${active ? 'active' : ''}`} onClick={() => { if (row.id !== selectedShipmentId && confirmDiscardDraft()) setSelectedShipmentId(row.id) }}>
-              <span className="rc-record-status"><i title={row.is_not_redeemed ? 'Не выкуплен' : row.is_return_trip ? 'Возвратная машина' : 'Отгрузка РЦ'} className={row.is_not_redeemed ? 'cancelled' : row.is_return_trip ? 'return' : 'outbound'}/></span>
-              <span className="rc-record-main"><strong>{unit?.name || 'Бизнес-единица'} {secondUnit && <><Route size={11} className="rc-double-route-icon"/> {secondUnit.name}</>} {row.is_extra && <em>Доп</em>} {row.is_refrigerated && <span className="rc-refrigerated-badge" title="Рефрижератор" aria-label="Рефрижератор"><Snowflake size={11}/></span>} {row.is_not_redeemed && <em className="rc-not-redeemed-pill">Не выкуплен</em>}</strong><small>{row.is_return_trip ? `Заявка №${row.return_request_no ?? '—'} · вывоз ${row.return_transport_date ? dateShort(row.return_transport_date) : '—'}` : row.is_not_redeemed ? 'Машину не ожидаем' : `${row.trip_number ? `Рейс ${row.trip_number}` : 'Номер рейса не указан'}${row.plan_time ? ` · ${row.plan_time}` : ''}`}</small></span>
+            const dispatcherComplete = dispatcherDone(row)
+            const shiftComplete = shiftDone(row)
+            const completionState = dispatcherComplete && shiftComplete ? 'complete' : dispatcherComplete ? 'dispatcher-complete' : 'incomplete'
+            const completionLabel = completionState === 'complete'
+              ? 'Все поля диспетчера и старшего смены заполнены'
+              : completionState === 'dispatcher-complete'
+                ? 'Поля диспетчера заполнены, поля старшего смены ожидают заполнения'
+                : 'Не все поля диспетчера заполнены'
+            const shipmentKind = row.is_return_trip ? 'return' : row.is_extra ? 'extra' : 'outbound'
+            const shipmentKindLabel = row.is_return_trip ? 'Возврат БЕ' : row.is_extra ? 'Дополнительный рейс' : 'Отгрузка РЦ'
+            return <button type="button" key={row.id} className={`rc-shipment-record status-${completionState} ${active ? 'active' : ''}`} onClick={() => { if (row.id !== selectedShipmentId && confirmDiscardDraft()) setSelectedShipmentId(row.id) }}>
+              <span className="rc-record-progress" title={completionLabel} aria-label={completionLabel}/>
+              <span className={`rc-record-kind kind-${shipmentKind}`} title={shipmentKindLabel} aria-label={shipmentKindLabel}>
+                {row.is_return_trip ? <Undo2 size={16}/> : row.is_extra ? <Plus size={16}/> : <Truck size={16}/>}
+              </span>
+              <span className="rc-record-main">
+                <strong>{unit?.name || 'Бизнес-единица'}{secondUnit && <> <span className="rc-record-destination-arrow">→</span> {secondUnit.name}</>}</strong>
+                <small>{row.is_return_trip
+                  ? `Заявка №${row.return_request_no ?? '—'} · вывоз ${row.return_transport_date ? dateShort(row.return_transport_date) : '—'}`
+                  : row.is_not_redeemed
+                    ? 'Машину не ожидаем'
+                    : `${row.trip_number ? `Рейс ${row.trip_number}` : 'Номер рейса не указан'}${row.plan_time ? ` · ${row.plan_time}` : ''}`}</small>
+              </span>
+              <span className="rc-record-flags" aria-label="Признаки рейса">
+                {row.is_refrigerated && <span className="rc-record-flag flag-refrigerated" title="Рефрижератор" aria-label="Рефрижератор"><Snowflake size={14}/></span>}
+                {row.is_double_trip && <span className="rc-record-flag flag-double" title="Сдвоенный маршрут" aria-label="Сдвоенный маршрут"><Route size={14}/></span>}
+                {row.is_not_redeemed && <span className="rc-record-flag flag-not-redeemed" title="Рейс не выкуплен" aria-label="Рейс не выкуплен"><Ban size={14}/></span>}
+              </span>
               <span className="rc-record-time">{normalizeTime(row.arrival_time) || '—'}</span>
               <span className="rc-record-total">{fullTotal(row)}</span>
             </button>

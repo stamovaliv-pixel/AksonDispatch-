@@ -57,16 +57,66 @@
 .rc-day-records-head { display: flex; align-items: center; justify-content: space-between; gap: 9px; margin-bottom: 7px; }
 .rc-day-records-head strong { color: var(--text); font-size: 10px; font-weight: 800; }
 .rc-day-records-head span { color: var(--muted); font-size: 8px; }
-.rc-shipment-record { width: 100%; min-width: 0; display: flex; align-items: center; gap: 9px; padding: 8px 7px; border: 1px solid transparent; border-top-color: var(--border); border-radius: 7px; background: transparent; color: var(--text); text-align: left; }
-.rc-shipment-record:hover { background: var(--surface-soft); }
-.rc-shipment-record.active { border-color: color-mix(in srgb, var(--blue) 36%, var(--border)); background: color-mix(in srgb, var(--blue) 6%, var(--surface)); }
-.rc-record-status { width: 8px; height: 8px; display: grid; place-items: center; flex: 0 0 auto; }
-.rc-record-status i { width: 7px; height: 7px; border-radius: 50%; background: #d6a042; }
-.rc-record-status i.complete { background: #20a36c; }
-.rc-record-main { display: grid; gap: 3px; flex: 1; min-width: 0; }
+.rc-shipment-record {
+  --rc-progress-color: #dc6262;
+  width: 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 4px 27px minmax(0, 1fr) auto 42px 35px;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 7px 7px 0;
+  border: 1px solid transparent;
+  border-top-color: var(--border);
+  border-radius: 7px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--rc-progress-color) 9%, var(--surface)) 0%, color-mix(in srgb, var(--rc-progress-color) 3%, var(--surface)) 42%, var(--surface) 100%);
+  color: var(--text);
+  text-align: left;
+  transition: border-color .15s ease, background .15s ease, box-shadow .15s ease;
+}
+.rc-shipment-record.status-incomplete { --rc-progress-color: #dc6262; }
+.rc-shipment-record.status-dispatcher-complete { --rc-progress-color: #e5a13a; }
+.rc-shipment-record.status-complete { --rc-progress-color: #20a36c; }
+.rc-shipment-record:hover {
+  border-color: color-mix(in srgb, var(--rc-progress-color) 27%, var(--border));
+  background: linear-gradient(90deg, color-mix(in srgb, var(--rc-progress-color) 13%, var(--surface)) 0%, color-mix(in srgb, var(--rc-progress-color) 5%, var(--surface)) 45%, var(--surface) 100%);
+}
+.rc-shipment-record.active {
+  border-color: color-mix(in srgb, var(--blue) 36%, var(--border));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 8%, transparent);
+}
+.rc-record-progress {
+  width: 4px;
+  min-height: 34px;
+  align-self: stretch;
+  border-radius: 0 4px 4px 0;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--rc-progress-color) 52%, var(--surface)), var(--rc-progress-color) 50%, color-mix(in srgb, var(--rc-progress-color) 52%, var(--surface)));
+  box-shadow: 0 0 8px color-mix(in srgb, var(--rc-progress-color) 42%, transparent);
+}
+.rc-record-kind {
+  width: 27px;
+  height: 27px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  flex: 0 0 auto;
+}
+.rc-record-kind.kind-outbound { border-color: color-mix(in srgb, #168bc5 20%, var(--border)); background: color-mix(in srgb, #168bc5 10%, var(--surface)); color: #168bc5; }
+.rc-record-kind.kind-return { border-color: color-mix(in srgb, #d58c2f 22%, var(--border)); background: color-mix(in srgb, #d58c2f 11%, var(--surface)); color: #c78325; }
+.rc-record-kind.kind-extra { border-color: color-mix(in srgb, #7663c7 22%, var(--border)); background: color-mix(in srgb, #7663c7 10%, var(--surface)); color: #7663c7; }
+.rc-record-main { display: grid; gap: 3px; min-width: 0; }
 .rc-record-main strong { overflow: hidden; color: var(--text); font-size: 9px; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
 .rc-record-main small { overflow: hidden; color: var(--muted); font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
-.rc-record-main em, .rc-extra-pill { display: inline-flex; align-items: center; padding: 2px 5px; border-radius: 5px; background: color-mix(in srgb, #f59e0b 15%, var(--surface)); color: #b7791f; font-size: 7px; font-style: normal; font-weight: 800; vertical-align: middle; }
+.rc-record-destination-arrow { color: var(--blue); font-weight: 800; }
+.rc-record-flags { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+.rc-record-flag { display: inline-flex; align-items: center; justify-content: center; width: 19px; height: 21px; flex: 0 0 auto; }
+.rc-record-flag.flag-refrigerated { color: #168bc5; }
+.rc-record-flag.flag-double { color: #7663c7; }
+.rc-record-flag.flag-not-redeemed { color: #cf5b5b; }
+.rc-record-time { width: 42px; color: var(--muted); text-align: right; font-size: 8px; font-variant-numeric: tabular-nums; }
+.rc-record-total { width: 35px; color: var(--text); text-align: right; font-size: 10px; font-weight: 850; font-variant-numeric: tabular-nums; }
 .rc-return-pill { display: inline-flex; align-items: center; margin-left: 4px; padding: 2px 6px; border: 1px solid color-mix(in srgb, #168bc5 28%, var(--border)); border-radius: 5px; background: color-mix(in srgb, #168bc5 11%, var(--surface)); color: #168bc5; font-size: 7px; font-style: normal; font-weight: 850; vertical-align: middle; }
 .rc-calendar-return-trip { color: #168bc5 !important; background: color-mix(in srgb, #168bc5 11%, var(--surface)) !important; }
 .rc-record-time { width: 42px; color: var(--muted); text-align: right; font-size: 8px; font-variant-numeric: tabular-nums; }
@@ -170,7 +220,7 @@ html[data-theme="dark"] .rc-return-pill, html[data-theme="dark"] .rc-calendar-da
 .rc-schedule-grid-row input:disabled { background: var(--surface-soft); color: var(--muted); }
 
 html[data-theme="dark"] .rc-calendar-day.selected { background: rgba(22,137,201,.15); }
-html[data-theme="dark"] .rc-shipment-record.active { background: rgba(22,137,201,.12); }
+html[data-theme="dark"] .rc-shipment-record.active { background: linear-gradient(90deg, color-mix(in srgb, var(--rc-progress-color) 12%, var(--surface)) 0%, color-mix(in srgb, var(--rc-progress-color) 5%, var(--surface)) 45%, var(--surface) 100%); }
 html[data-theme="dark"] .rc-day-kpis > div, html[data-theme="dark"] .rc-calculated-field, html[data-theme="dark"] .rc-schedule-unit-title span { background: var(--surface-soft); }
 html[data-theme="dark"] .rc-calendar-day em, html[data-theme="dark"] .rc-record-main em, html[data-theme="dark"] .rc-extra-pill { color: #f0bf75; background: rgba(180,120,40,.16); }
 
@@ -388,10 +438,6 @@ html[data-theme="dark"] .rc-calendar-day em, html[data-theme="dark"] .rc-record-
   padding: 3px 0 7px;
   background: var(--surface);
 }
-.rc-record-status i { background: #168bc5; }
-.rc-record-status i.outbound { background: #168bc5; }
-.rc-record-status i.return { background: #e6a23c; }
-.rc-record-status i.cancelled { background: #9ca3af; }
 .rc-shipment-editor {
   width: 100%;
   min-width: 0;
@@ -581,4 +627,29 @@ html[data-theme="dark"] .rc-calendar-day em, html[data-theme="dark"] .rc-record-
   .rc-shipment-editor .rc-shipment-quantity-grid .rc-calculated-primary {
     grid-column: 2;
   }
+}
+
+
+/* PATCH-36: status progress stripe and structured selected-day shipment rows. */
+@media (max-width: 700px) {
+  .rc-shipment-record {
+    grid-template-columns: 4px 25px minmax(0, 1fr) auto 34px 28px;
+    gap: 6px;
+    padding-right: 4px;
+  }
+  .rc-record-kind { width: 25px; height: 25px; }
+  .rc-record-flags { gap: 3px; }
+  .rc-record-flag { width: 16px; }
+  .rc-record-time { width: 34px; }
+  .rc-record-total { width: 28px; font-size: 9px; }
+}
+@media (max-width: 430px) {
+  .rc-shipment-record {
+    grid-template-columns: 4px 23px minmax(50px, 1fr) auto 30px 24px;
+    gap: 5px;
+  }
+  .rc-record-kind { width: 23px; height: 23px; }
+  .rc-record-time { width: 30px; }
+  .rc-record-total { width: 24px; font-size: 8px; }
+  .rc-record-flags { gap: 2px; }
 }
