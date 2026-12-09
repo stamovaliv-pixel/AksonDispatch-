@@ -665,3 +665,62 @@ html[data-theme="dark"] .rc-calendar-day em, html[data-theme="dark"] .rc-record-
   .rc-record-total { width: 24px; font-size: 8px; }
   .rc-record-flags { gap: 2px; }
 }
+
+/* PATCH-43: improve calendar indicator and legend readability without changing calendar geometry. */
+.rc-calendar-indicator {
+  gap: 3px;
+  padding: 2px 3px;
+}
+.rc-calendar-indicator svg {
+  width: 11px;
+  height: 11px;
+}
+.rc-calendar-indicator b {
+  font-size: 8px;
+  line-height: 1.1;
+}
+.rc-calendar-day-count {
+  min-width: 14px;
+  height: 14px;
+  font-size: 8px;
+}
+.rc-calendar-legend {
+  gap: 8px 12px;
+  color: var(--text);
+  font-size: 10px;
+  line-height: 1.25;
+}
+.rc-calendar-legend span {
+  gap: 5px;
+  font-weight: 650;
+}
+.rc-calendar-legend svg {
+  width: 14px;
+  height: 14px;
+}
+@media (max-width: 620px) {
+  .rc-calendar-indicator {
+    gap: 2px;
+    padding: 1px 2px;
+  }
+  .rc-calendar-indicator svg {
+    width: 9px;
+    height: 9px;
+  }
+  .rc-calendar-indicator b {
+    font-size: 7px;
+  }
+  .rc-calendar-day-count {
+    min-width: 13px;
+    height: 13px;
+    font-size: 7px;
+  }
+  .rc-calendar-legend {
+    gap: 6px 9px;
+    font-size: 9px;
+  }
+  .rc-calendar-legend svg {
+    width: 12px;
+    height: 12px;
+  }
+}
