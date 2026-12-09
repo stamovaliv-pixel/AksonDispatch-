@@ -30,6 +30,22 @@ type SlotOccupancy = { transport_date: string; slot_number: number; slot_type: '
 type CalendarSlot = { transport_date: string; slot_number: number; slot_type: 'main' | 'reserve'; status: RequestStatus; from_be_code: string }
 type ReportRow = { section: 'summary' | 'customer' | 'from' | 'to' | 'cargo' | 'closing_speed' | 'status'; label: string; request_count: number; average_close_days: number | null; closed_count: number; open_count: number }
 type UserNotification = { id: string; user_id: string; request_id: string | null; notification_type: string; title: string; body: string; created_at: string; read_at: string | null }
+type NotificationPreferenceKey = 'request_created' | 'request_changed' | 'request_deleted' | 'arrival' | 'gate_assigned' | 'loading_started' | 'loading_finished' | 'departure'
+type NotificationPreferences = Record<NotificationPreferenceKey, boolean>
+const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
+  request_created: true, request_changed: true, request_deleted: true, arrival: true,
+  gate_assigned: true, loading_started: true, loading_finished: true, departure: true
+}
+const NOTIFICATION_PREFERENCE_ITEMS: { key: NotificationPreferenceKey; label: string }[] = [
+  { key: 'request_created', label: 'Создание заявки' },
+  { key: 'request_changed', label: 'Изменение заявки' },
+  { key: 'request_deleted', label: 'Удаление заявки' },
+  { key: 'arrival', label: 'Прибытие' },
+  { key: 'gate_assigned', label: 'Назначение ворот' },
+  { key: 'loading_started', label: 'Начало загрузки' },
+  { key: 'loading_finished', label: 'Окончание загрузки' },
+  { key: 'departure', label: 'Убытие' }
+]
 type DailyStatistics = {
   id?: string
   stat_date: string
@@ -158,6 +174,11 @@ function App() {
   const [notice, setNotice] = useState('')
   const [notifications, setNotifications] = useState<UserNotification[]>([])
   const [notificationPanelOpen, setNotificationPanelOpen] = useState(false)
+  const [notificationSettingsOpen, setNotificationSettingsOpen] = useState(false)
+  const [notificationPreferences, setNotificationPreferences] = useState<NotificationPreferences>(DEFAULT_NOTIFICATION_PREFERENCES)
+  const [notificationPreferencesLoading, setNotificationPreferencesLoading] = useState(false)
+  const [notificationPreferencesSaving, setNotificationPreferencesSaving] = useState(false)
+  const [notificationPreferencesError, setNotificationPreferencesError] = useState('')
   const [profileMenuOpen, setProfileMenuOpen] = useState(false)
   const [notificationToast, setNotificationToast] = useState<UserNotification | null>(null)
   const [pushEnabled, setPushEnabled] = useState(false)
@@ -337,6 +358,10 @@ function App() {
     if (!profile || !supabase || isPortalOnlyRole(portalRoleOf(profile))) { setNotifications([]); setPushEnabled(false); return }
     const client = supabase
     let active = true
+    setNotificationPanelOpen(false)
+    setNotificationSettingsOpen(false)
+    setNotificationPreferences(DEFAULT_NOTIFICATION_PREFERENCES)
+    setNotificationPreferencesError('')
     void loadNotifications()
     const channel = client
       .channel(`user-notifications:${profile.id}`, { config: { private: true } })
@@ -541,6 +566,56 @@ function App() {
     const { data, error: notificationError } = await supabase
       .from('user_notifications').select('*').order('created_at', { ascending: false }).limit(30)
     if (!notificationError && data) setNotifications(data as UserNotification[])
+  }
+
+  async function loadNotificationPreferences() {
+    if (!supabase || !profile) return
+    setNotificationPreferencesLoading(true)
+    setNotificationPreferencesError('')
+    const { data, error: preferencesError } = await supabase
+      .from('user_notification_preferences')
+      .select('request_created,request_changed,request_deleted,arrival,gate_assigned,loading_started,loading_finished,departure')
+      .eq('user_id', profile.id)
+      .maybeSingle()
+    if (preferencesError) {
+      setNotificationPreferencesError(`Не удалось загрузить настройки: ${preferencesError.message}`)
+    } else if (data) {
+      setNotificationPreferences({
+        request_created: data.request_created,
+        request_changed: data.request_changed,
+        request_deleted: data.request_deleted,
+        arrival: data.arrival,
+        gate_assigned: data.gate_assigned,
+        loading_started: data.loading_started,
+        loading_finished: data.loading_finished,
+        departure: data.departure
+      })
+    } else {
+      setNotificationPreferences(DEFAULT_NOTIFICATION_PREFERENCES)
+    }
+    setNotificationPreferencesLoading(false)
+  }
+
+  async function updateNotificationPreference(key: NotificationPreferenceKey, enabled: boolean) {
+    if (!supabase || !profile || notificationPreferencesSaving) return
+    const previous = notificationPreferences
+    const next = { ...previous, [key]: enabled }
+    setNotificationPreferences(next)
+    setNotificationPreferencesSaving(true)
+    setNotificationPreferencesError('')
+    const { error: preferencesError } = await supabase
+      .from('user_notification_preferences')
+      .upsert({ user_id: profile.id, ...next, updated_at: new Date().toISOString() }, { onConflict: 'user_id' })
+    if (preferencesError) {
+      setNotificationPreferences(previous)
+      setNotificationPreferencesError(`Не удалось сохранить настройку: ${preferencesError.message}`)
+    }
+    setNotificationPreferencesSaving(false)
+  }
+
+  async function openNotificationSettings() {
+    setNotificationSettingsOpen(true)
+    await loadNotificationPreferences()
   }
 
   async function markNotificationRead(notification: UserNotification) {
@@ -1305,7 +1380,63 @@ function App() {
     <header className="app-topbar">
       <button className="mobile-menu icon-button" aria-label="Открыть меню" onClick={() => setSidebarOpen(!sidebarOpen)}><Menu size={19} /></button>
       <div className="brand-area"><img className="puls-brand-logo" src={theme === 'dark' ? '/assets/puls-logo-approved-dark.png' : '/assets/puls-logo-approved.png'} alt="ПУЛЬС — портал управления логистикой и сервисом" /></div>
-      <div className="topbar-right"><div className="today-chip"><CalendarDays size={15} /><span>{today.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}</span></div><button className="icon-button" title={theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}</button>{!isPortalOnly && <div className="notification-anchor"><button className="icon-button notification-bell" title="Уведомления" aria-label="Уведомления" onClick={() => setNotificationPanelOpen((open) => !open)}><Bell size={18} />{notifications.some((item) => !item.read_at) && <span className="notification-count">{notifications.filter((item) => !item.read_at).length > 99 ? '99+' : notifications.filter((item) => !item.read_at).length}</span>}</button>{notificationPanelOpen && <div className="notification-panel"><div className="notification-panel-head"><strong>Уведомления</strong><div className="notification-panel-actions"><button type="button" className="notification-mark-all" onClick={markAllNotificationsRead} disabled={!notifications.some((item) => !item.read_at)}><Check size={13} />Прочитать все</button><button type="button" className="notification-panel-close" aria-label="Закрыть окно уведомлений" title="Закрыть" onClick={() => setNotificationPanelOpen(false)}><X size={14}/></button></div></div><div className="notification-list">{notifications.length ? notifications.slice(0, 15).map((item) => <button type="button" key={item.id} className={`notification-item ${item.read_at ? '' : 'unread'}`} onClick={() => { void markNotificationRead(item); setNotificationPanelOpen(false); setView(isPortalOnlyRole(portalRoleOf(profile)) ? 'portal-home' : 'requests') }}><span className="notification-item-dot"/><span className="notification-item-copy"><strong>{item.title}</strong><span>{item.body}</span><small>{new Date(item.created_at).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</small></span></button>) : <div className="notification-empty">Пока нет уведомлений</div>}</div><div className="notification-panel-foot"><span>{pushEnabled ? 'Push включены на этом устройстве' : 'Push-уведомления отключены'}</span>{!pushEnabled && <button type="button" className="button button-primary notification-enable" onClick={() => void enableBrowserPush()} disabled={pushBusy}>{pushBusy ? 'Подключаем…' : 'Включить push'}</button>}</div></div>}</div>}<div className="profile-account"><div className="profile-chip"><div className="avatar">{profile.username.slice(0, 1).toUpperCase()}</div><div><strong>{profile.username}</strong><small>{profile.position_title || roleNames[portalRoleOf(profile)]}</small></div></div><div className="profile-menu-anchor"><button type="button" className="profile-menu-trigger" title="Меню пользователя" aria-label="Открыть меню пользователя" aria-haspopup="menu" aria-expanded={profileMenuOpen} onClick={() => setProfileMenuOpen((open) => !open)}><ChevronDown size={14} /></button>{profileMenuOpen && <div className="profile-menu-panel" role="menu"><button type="button" className="profile-menu-item" role="menuitem" onClick={() => { setView('instructions'); setProfileMenuOpen(false); setSidebarOpen(false); setError(''); setNotice('') }}><BookOpen size={16} /><span>Инструкция</span></button>{(isAdmin || isSuperAdmin) && <><button type="button" className="profile-menu-item" role="menuitem" onClick={() => { setView('users'); setProfileMenuOpen(false); setSidebarOpen(false); setError(''); setNotice('') }}><Users size={16} /><span>Пользователи</span></button><button type="button" className="profile-menu-item" role="menuitem" onClick={() => { setView('directory'); setProfileMenuOpen(false); setSidebarOpen(false); setError(''); setNotice('') }}><Building2 size={16} /><span>Справочник</span></button></>}{isAdmin && <button type="button" className="profile-menu-item" role="menuitem" onClick={() => { setView('settings'); setProfileMenuOpen(false); setSidebarOpen(false); setError(''); setNotice('') }}><SlidersHorizontal size={16} /><span>Настройки</span></button>}</div>}</div></div><button className="icon-button logout-button" title="Выйти" onClick={signOut}><LogOut size={17} /></button></div>
+      <div className="topbar-right"><div className="today-chip"><CalendarDays size={15} /><span>{today.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}</span></div><button className="icon-button" title={theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}</button>{!isPortalOnly && (
+        <div className="notification-anchor">
+          <button className="icon-button notification-bell" title="Уведомления" aria-label="Уведомления" onClick={() => { setNotificationPanelOpen((open) => !open); setNotificationSettingsOpen(false) }}>
+            <Bell size={18}/>
+            {notifications.some((item) => !item.read_at) && <span className="notification-count">{notifications.filter((item) => !item.read_at).length > 99 ? '99+' : notifications.filter((item) => !item.read_at).length}</span>}
+          </button>
+          {notificationPanelOpen && (
+            <div className="notification-panel">
+              <div className="notification-panel-head">
+                <strong>{notificationSettingsOpen ? 'Настройки уведомлений' : 'Уведомления'}</strong>
+                <div className="notification-panel-actions">
+                  {notificationSettingsOpen ? (
+                    <button type="button" className="notification-settings-back" onClick={() => setNotificationSettingsOpen(false)}><ChevronLeft size={14}/>К уведомлениям</button>
+                  ) : (
+                    <>
+                      <button type="button" className="notification-settings-trigger" title="Настройки уведомлений" aria-label="Настройки уведомлений" onClick={() => { void openNotificationSettings() }}><Settings2 size={15}/><span>Настройки</span></button>
+                      <button type="button" className="notification-mark-all" onClick={markAllNotificationsRead} disabled={!notifications.some((item) => !item.read_at)}><Check size={13}/>Прочитать все</button>
+                    </>
+                  )}
+                  <button type="button" className="notification-panel-close" aria-label="Закрыть окно уведомлений" title="Закрыть" onClick={() => { setNotificationPanelOpen(false); setNotificationSettingsOpen(false) }}><X size={14}/></button>
+                </div>
+              </div>
+              {notificationSettingsOpen ? (
+                <div className="notification-settings-body">
+                  <div className="notification-settings-intro">
+                    <strong>Уведомления по событиям</strong>
+                    <p>Выберите, о каких событиях получать уведомления. Настройки действуют только для вашей учётной записи.</p>
+                  </div>
+                  {notificationPreferencesLoading && <div className="notification-settings-message">Загружаем настройки…</div>}
+                  {notificationPreferencesError && <div className="notification-settings-error">{notificationPreferencesError}</div>}
+                  {!notificationPreferencesLoading && NOTIFICATION_PREFERENCE_ITEMS.map((item) => (
+                    <div className="notification-preference-row" key={item.key}>
+                      <div className="notification-preference-copy"><strong>{item.label}</strong><small>{notificationPreferences[item.key] ? 'Включено' : 'Отключено'}</small></div>
+                      <button
+                        type="button"
+                        className="notification-switch"
+                        role="switch"
+                        aria-checked={notificationPreferences[item.key]}
+                        aria-label={`${item.label}: ${notificationPreferences[item.key] ? 'включено' : 'отключено'}`}
+                        disabled={notificationPreferencesSaving}
+                        onClick={() => void updateNotificationPreference(item.key, !notificationPreferences[item.key])}
+                      ><span/></button>
+                    </div>
+                  ))}
+                  {notificationPreferencesSaving && <div className="notification-settings-message">Сохраняем…</div>}
+                  <div className="notification-settings-foot">Изменения сохраняются автоматически и применяются на всех ваших устройствах.</div>
+                </div>
+              ) : (
+                <>
+                  <div className="notification-list">{notifications.length ? notifications.slice(0, 15).map((item) => <button type="button" key={item.id} className={`notification-item ${item.read_at ? '' : 'unread'}`} onClick={() => { void markNotificationRead(item); setNotificationPanelOpen(false); setView(isPortalOnlyRole(portalRoleOf(profile)) ? 'portal-home' : 'requests') }}><span className="notification-item-dot"/><span className="notification-item-copy"><strong>{item.title}</strong><span>{item.body}</span><small>{new Date(item.created_at).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</small></span></button>) : <div className="notification-empty">Пока нет уведомлений</div>}</div>
+                  <div className="notification-panel-foot"><span>{pushEnabled ? 'Push включены на этом устройстве' : 'Push-уведомления отключены'}</span>{!pushEnabled && <button type="button" className="button button-primary notification-enable" onClick={() => void enableBrowserPush()} disabled={pushBusy}>{pushBusy ? 'Подключаем…' : 'Включить push'}</button>}</div>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      )}<div className="profile-account"><div className="profile-chip"><div className="avatar">{profile.username.slice(0, 1).toUpperCase()}</div><div><strong>{profile.username}</strong><small>{profile.position_title || roleNames[portalRoleOf(profile)]}</small></div></div><div className="profile-menu-anchor"><button type="button" className="profile-menu-trigger" title="Меню пользователя" aria-label="Открыть меню пользователя" aria-haspopup="menu" aria-expanded={profileMenuOpen} onClick={() => setProfileMenuOpen((open) => !open)}><ChevronDown size={14} /></button>{profileMenuOpen && <div className="profile-menu-panel" role="menu"><button type="button" className="profile-menu-item" role="menuitem" onClick={() => { setView('instructions'); setProfileMenuOpen(false); setSidebarOpen(false); setError(''); setNotice('') }}><BookOpen size={16} /><span>Инструкция</span></button>{(isAdmin || isSuperAdmin) && <><button type="button" className="profile-menu-item" role="menuitem" onClick={() => { setView('users'); setProfileMenuOpen(false); setSidebarOpen(false); setError(''); setNotice('') }}><Users size={16} /><span>Пользователи</span></button><button type="button" className="profile-menu-item" role="menuitem" onClick={() => { setView('directory'); setProfileMenuOpen(false); setSidebarOpen(false); setError(''); setNotice('') }}><Building2 size={16} /><span>Справочник</span></button></>}{isAdmin && <button type="button" className="profile-menu-item" role="menuitem" onClick={() => { setView('settings'); setProfileMenuOpen(false); setSidebarOpen(false); setError(''); setNotice('') }}><SlidersHorizontal size={16} /><span>Настройки</span></button>}</div>}</div></div><button className="icon-button logout-button" title="Выйти" onClick={signOut}><LogOut size={17} /></button></div>
     </header>
     <nav className="portal-module-nav" aria-label="Модули ПУЛЬС">
       <span className="portal-module-nav-label">МОДУЛИ ПОРТАЛА</span>
