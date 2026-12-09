@@ -307,8 +307,8 @@ html[data-theme="dark"] .rc-calendar-day em, html[data-theme="dark"] .rc-record-
 .rc-daily-report-table th:nth-child(1) { width: 17%; }
 .rc-daily-report-table th:nth-child(2) { width: 8%; }
 .rc-daily-report-table th:nth-child(3) { width: 4%; }
-.rc-daily-report-table th:nth-child(4) { width: 9%; }
-.rc-daily-report-table th:nth-child(5) { width: 22%; }
+.rc-daily-report-table th:nth-child(4) { width: 12%; }
+.rc-daily-report-table th:nth-child(5) { width: 19%; }
 .rc-daily-report-table th:nth-child(6) { width: 8%; }
 .rc-daily-report-table th:nth-child(7) { width: 15%; }
 .rc-daily-report-table th:nth-child(8) { width: 17%; }

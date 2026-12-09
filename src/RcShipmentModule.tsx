@@ -251,13 +251,23 @@ const renderReportSheetToPng = (element: HTMLElement): Promise<Blob> => new Prom
           const paddingBottom = Number.parseFloat(cellStyle.paddingBottom) || 3
           const contentWidth = Math.max(8, box.width - paddingLeft - paddingRight - 2)
           const textItems: { text: string; style: CSSStyleDeclaration; marginTop: number }[] = []
+          // React may split one visually continuous inline value into several
+          // adjacent text nodes (for example: "18:15", " – ", "20:55").
+          // Merge those nodes before wrapping so the Canvas export preserves the
+          // same inline layout as the HTML table instead of stacking each part.
+          let pendingInlineText = ''
+          const flushInlineText = () => {
+            const text = pendingInlineText.replace(/\s+/g, ' ').trim()
+            if (text) textItems.push({ text, style: cellStyle, marginTop: 0 })
+            pendingInlineText = ''
+          }
           Array.from(cell.childNodes).forEach((child) => {
             if (child.nodeType === Node.TEXT_NODE) {
-              const text = (child.textContent || '').replace(/\s+/g, ' ').trim()
-              if (text) textItems.push({ text, style: cellStyle, marginTop: 0 })
+              pendingInlineText += child.textContent || ''
             } else if (child.nodeType === Node.ELEMENT_NODE) {
               const childElement = child as HTMLElement
               if (childElement.tagName.toLowerCase() === 'svg') return
+              flushInlineText()
               const text = textOf(childElement)
               if (text) {
                 const childStyle = window.getComputedStyle(childElement)
@@ -265,6 +275,7 @@ const renderReportSheetToPng = (element: HTMLElement): Promise<Blob> => new Prom
               }
             }
           })
+          flushInlineText()
           if (!textItems.length) {
             const text = textOf(cell)
             if (text) textItems.push({ text, style: cellStyle, marginTop: 0 })
