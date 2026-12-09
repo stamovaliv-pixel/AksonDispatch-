@@ -79,7 +79,6 @@ const dispatcherDone = (row: ShipmentRow) => {
   if (row.is_not_redeemed) return true
   const requiredFields: (string | null | undefined)[] = [
     row.business_unit_id,
-    ...(!row.is_extra && !row.is_return_trip ? [row.plan_time] : []),
     row.trip_number,
     row.arrival_time,
     row.gate,
