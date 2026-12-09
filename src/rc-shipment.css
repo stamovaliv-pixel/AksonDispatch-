@@ -289,7 +289,8 @@ html[data-theme="dark"] .rc-calendar-day em, html[data-theme="dark"] .rc-record-
 .rc-daily-report-toolbar strong { color: var(--text); font-size: 12px; }
 .rc-daily-report-toolbar span { color: var(--muted); font-size: 9px; }
 .rc-daily-report-toolbar > div:last-child { display: flex; align-items: center; gap: 7px; }
-.rc-daily-report-toolbar .button { min-height: 32px; padding: 7px 10px; font-size: 8px; }
+.rc-daily-report-toolbar .button { min-height: 34px; padding: 7px 11px; font-size: 9px; }
+.rc-report-copy-button { white-space: nowrap; }
 .rc-daily-report-sheet { min-width: 0; margin: 12px; padding: 13px; overflow: auto; border: 1px solid var(--border); border-radius: 9px; background: #fff; color: #172638; }
 .rc-daily-report-header { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 10px; padding-bottom: 9px; border-bottom: 2px solid #2386b8; }
 .rc-report-brand { color: #174b73; font-size: 9px; font-weight: 900; letter-spacing: .12em; }
@@ -297,25 +298,25 @@ html[data-theme="dark"] .rc-calendar-day em, html[data-theme="dark"] .rc-record-
 .rc-daily-report-header h2 { margin: 3px 0 2px; color: #152c43; font-size: 18px; letter-spacing: -.03em; }
 .rc-daily-report-header p { margin: 0; color: #617387; font-size: 9px; text-transform: capitalize; }
 .rc-report-summary { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
-.rc-report-summary span { padding: 6px 8px; border: 1px solid #dce5ed; border-radius: 6px; background: #f5f8fb; color: #62758a; font-size: 8px; white-space: nowrap; }
-.rc-report-summary b { margin-right: 3px; color: #173b5d; font-size: 11px; }
-.rc-daily-report-table { width: 100%; border-collapse: collapse; table-layout: fixed; color: #25394d; font-size: 8px; line-height: 1.25; }
-.rc-daily-report-table th { padding: 6px 5px; border: 1px solid #d6e0e9; background: #edf3f8; color: #52687d; font-size: 7px; font-weight: 850; text-align: left; vertical-align: middle; }
-.rc-daily-report-table td { padding: 5px; border: 1px solid #dce4eb; vertical-align: middle; overflow-wrap: anywhere; }
+.rc-report-summary span { padding: 6px 8px; border: 1px solid #dce5ed; border-radius: 6px; background: #f5f8fb; color: #4b6075; font-size: 9px; white-space: nowrap; }
+.rc-report-summary b { margin-right: 3px; color: #173b5d; font-size: 12px; }
+.rc-daily-report-table { width: 100%; border-collapse: collapse; table-layout: fixed; color: #203449; font-size: 9px; line-height: 1.32; }
+.rc-daily-report-table th { padding: 7px 5px; border: 1px solid #d1dce6; background: #edf3f8; color: #344b61; font-size: 8px; font-weight: 850; text-align: left; vertical-align: middle; }
+.rc-daily-report-table td { padding: 6px 5px; border: 1px solid #d7e1e9; vertical-align: middle; overflow-wrap: anywhere; }
 .rc-daily-report-table tbody tr:nth-child(even) { background: #f8fafc; }
-.rc-daily-report-table th:nth-child(1) { width: 18%; }
-.rc-daily-report-table th:nth-child(2) { width: 9%; }
-.rc-daily-report-table th:nth-child(3) { width: 5%; }
-.rc-daily-report-table th:nth-child(4) { width: 11%; }
-.rc-daily-report-table th:nth-child(5) { width: 18%; }
-.rc-daily-report-table th:nth-child(6) { width: 10%; }
-.rc-daily-report-table th:nth-child(7) { width: 14%; }
-.rc-daily-report-table th:nth-child(8) { width: 15%; }
-.rc-daily-report-table td strong { display: block; color: #1d344a; font-size: 8px; font-weight: 850; }
-.rc-daily-report-table td small { display: block; margin-top: 2px; color: #65798d; font-size: 7px; }
-.rc-daily-report-table td .rc-report-number { margin-top: 3px; color: #127a60; font-size: 10px; }
+.rc-daily-report-table th:nth-child(1) { width: 17%; }
+.rc-daily-report-table th:nth-child(2) { width: 8%; }
+.rc-daily-report-table th:nth-child(3) { width: 4%; }
+.rc-daily-report-table th:nth-child(4) { width: 9%; }
+.rc-daily-report-table th:nth-child(5) { width: 22%; }
+.rc-daily-report-table th:nth-child(6) { width: 8%; }
+.rc-daily-report-table th:nth-child(7) { width: 15%; }
+.rc-daily-report-table th:nth-child(8) { width: 17%; }
+.rc-daily-report-table td strong { display: block; color: #1b3045; font-size: 9px; font-weight: 850; }
+.rc-daily-report-table td small { display: block; margin-top: 2px; color: #4d6277; font-size: 8px; }
+.rc-daily-report-table td .rc-report-number { margin-top: 3px; color: #107356; font-size: 11px; }
 .rc-report-route-icon { display: inline-block; color: #2185bb; vertical-align: -1px; }
-.rc-daily-report-footer { display: flex; justify-content: space-between; gap: 12px; margin-top: 8px; padding-top: 7px; border-top: 1px solid #dce4eb; color: #6b7d8f; font-size: 7px; }
+.rc-daily-report-footer { display: flex; justify-content: space-between; gap: 12px; margin-top: 8px; padding-top: 7px; border-top: 1px solid #dce4eb; color: #506579; font-size: 8px; }
 .rc-daily-report-footer span:last-child { color: #1c4d70; font-weight: 850; }
 .rc-daily-report-hint { padding: 0 14px 10px; color: var(--muted); font-size: 8px; }
 .rc-report-empty { padding: 30px; color: #64788b; font-size: 10px; text-align: center; }
@@ -323,6 +324,8 @@ html[data-theme="dark"] .rc-calendar-day em, html[data-theme="dark"] .rc-record-
   .rc-dispatch-vehicle-grid { grid-template-columns: 1fr; }
   .rc-daily-report-overlay { padding: 5px; }
   .rc-daily-report-dialog { width: calc(100vw - 10px); max-height: calc(100vh - 10px); }
+  .rc-daily-report-toolbar { align-items: flex-start; flex-direction: column; }
+  .rc-daily-report-toolbar > div:last-child { width: 100%; flex-wrap: wrap; justify-content: flex-start; }
   .rc-daily-report-sheet { margin: 6px; padding: 7px; overflow: auto; }
   .rc-daily-report-header { align-items: flex-start; flex-direction: column; }
   .rc-report-summary { justify-content: flex-start; }
@@ -343,26 +346,26 @@ html[data-theme="dark"] .rc-calendar-day em, html[data-theme="dark"] .rc-record-
   .rc-report-summary { gap: 3px !important; }
   .rc-report-summary span { padding: 3px 5px !important; font-size: 6pt !important; }
   .rc-report-summary b { font-size: 8pt !important; }
-  .rc-daily-report-table { font-size: 6.5pt !important; }
-  .rc-daily-report-table th { padding: 4px 3px !important; font-size: 6pt !important; }
+  .rc-daily-report-table { font-size: 7pt !important; }
+  .rc-daily-report-table th { padding: 4px 3px !important; font-size: 6.5pt !important; }
   .rc-daily-report-table td { padding: 3px !important; }
-  .rc-daily-report-table td strong { font-size: 6.5pt !important; }
-  .rc-daily-report-table td small { font-size: 5.5pt !important; }
-  .rc-daily-report-table td .rc-report-number { font-size: 8pt !important; }
+  .rc-daily-report-table td strong { font-size: 7pt !important; }
+  .rc-daily-report-table td small { font-size: 6pt !important; }
+  .rc-daily-report-table td .rc-report-number { font-size: 8.5pt !important; }
   .rc-daily-report-footer { margin-top: 5px !important; padding-top: 4px !important; font-size: 5.5pt !important; }
   .rc-daily-report-table tr { break-inside: avoid; page-break-inside: avoid; }
 }
 
-.rc-daily-report-sheet.is-dense .rc-daily-report-table { font-size: 7.2px; }
-.rc-daily-report-sheet.is-dense .rc-daily-report-table th { padding: 4px 3px; font-size: 6.5px; }
-.rc-daily-report-sheet.is-dense .rc-daily-report-table td { padding: 3px; }
+.rc-daily-report-sheet.is-dense .rc-daily-report-table { font-size: 8px; }
+.rc-daily-report-sheet.is-dense .rc-daily-report-table th { padding: 5px 3px; font-size: 7px; }
+.rc-daily-report-sheet.is-dense .rc-daily-report-table td { padding: 4px 3px; }
 .rc-daily-report-sheet.is-ultra-compact .rc-daily-report-header { margin-bottom: 6px; padding-bottom: 5px; }
 .rc-daily-report-sheet.is-ultra-compact .rc-daily-report-header h2 { font-size: 15px; }
-.rc-daily-report-sheet.is-ultra-compact .rc-daily-report-table { font-size: 6.5px; line-height: 1.15; }
-.rc-daily-report-sheet.is-ultra-compact .rc-daily-report-table th { padding: 3px 2px; font-size: 6px; }
+.rc-daily-report-sheet.is-ultra-compact .rc-daily-report-table { font-size: 7px; line-height: 1.2; }
+.rc-daily-report-sheet.is-ultra-compact .rc-daily-report-table th { padding: 3px 2px; font-size: 6.5px; }
 .rc-daily-report-sheet.is-ultra-compact .rc-daily-report-table td { padding: 2px; }
-.rc-daily-report-sheet.is-ultra-compact .rc-daily-report-table td strong { font-size: 6.5px; }
-.rc-daily-report-sheet.is-ultra-compact .rc-daily-report-table td small { font-size: 5.8px; }
+.rc-daily-report-sheet.is-ultra-compact .rc-daily-report-table td strong { font-size: 7px; }
+.rc-daily-report-sheet.is-ultra-compact .rc-daily-report-table td small { font-size: 6.2px; }
 
 /* Schedule route and refrigeration flags */
 .rc-schedule-unit-title small { margin-left: auto; color: var(--muted-2); font-size: 7px; font-weight: 550; }

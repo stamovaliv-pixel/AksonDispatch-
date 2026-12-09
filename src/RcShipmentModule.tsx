@@ -66,6 +66,80 @@ const dateShort = (value: string) => parseISO(value).toLocaleDateString('ru-RU',
 const num = (value: number | null | undefined) => value === null || value === undefined ? '' : String(value)
 const normalizeTime = (value: string | null | undefined) => value ? value.slice(0, 5) : ''
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'Не удалось выполнить операцию.'
+
+const renderReportSheetToPng = (element: HTMLElement): Promise<Blob> => new Promise((resolve, reject) => {
+  const bounds = element.getBoundingClientRect()
+  const width = Math.ceil(Math.max(bounds.width, element.scrollWidth))
+  const height = Math.ceil(Math.max(bounds.height, element.scrollHeight))
+  if (!width || !height) {
+    reject(new Error('Не удалось определить размер отчёта.'))
+    return
+  }
+
+  const clone = element.cloneNode(true) as HTMLElement
+  const originalNodes = [element, ...Array.from(element.querySelectorAll<HTMLElement>('*'))]
+  const clonedNodes = [clone, ...Array.from(clone.querySelectorAll<HTMLElement>('*'))]
+  originalNodes.forEach((original, index) => {
+    const computed = window.getComputedStyle(original)
+    const target = clonedNodes[index] as HTMLElement
+    for (let propertyIndex = 0; propertyIndex < computed.length; propertyIndex += 1) {
+      const property = computed.item(propertyIndex)
+      target.style.setProperty(property, computed.getPropertyValue(property), computed.getPropertyPriority(property))
+    }
+  })
+
+  clone.style.setProperty('box-sizing', 'border-box', 'important')
+  clone.style.setProperty('width', `${width}px`, 'important')
+  clone.style.setProperty('height', `${height}px`, 'important')
+  clone.style.setProperty('max-width', 'none', 'important')
+  clone.style.setProperty('max-height', 'none', 'important')
+  clone.style.setProperty('margin', '0', 'important')
+  clone.style.setProperty('overflow', 'visible', 'important')
+  clone.style.setProperty('transform', 'none', 'important')
+
+  const markup = new XMLSerializer().serializeToString(clone)
+  const scale = Math.min(2, 12000 / Math.max(width, height), Math.sqrt(32000000 / (width * height)))
+  const outputWidth = Math.max(1, Math.round(width * scale))
+  const outputHeight = Math.max(1, Math.round(height * scale))
+  const svgMarkup = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xhtml="http://www.w3.org/1999/xhtml" width="${outputWidth}" height="${outputHeight}" viewBox="0 0 ${width} ${height}"><foreignObject x="0" y="0" width="${width}" height="${height}"><div xmlns="http://www.w3.org/1999/xhtml">${markup}</div></foreignObject></svg>`
+  const svgUrl = URL.createObjectURL(new Blob([svgMarkup], { type: 'image/svg+xml;charset=utf-8' }))
+  const image = new Image()
+  image.onload = () => {
+    const canvas = document.createElement('canvas')
+    canvas.width = outputWidth
+    canvas.height = outputHeight
+    const context = canvas.getContext('2d')
+    if (!context) {
+      URL.revokeObjectURL(svgUrl)
+      reject(new Error('Браузер не смог подготовить изображение отчёта.'))
+      return
+    }
+    context.fillStyle = '#ffffff'
+    context.fillRect(0, 0, outputWidth, outputHeight)
+    context.drawImage(image, 0, 0, outputWidth, outputHeight)
+    URL.revokeObjectURL(svgUrl)
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob)
+      else reject(new Error('Не удалось сформировать PNG-изображение отчёта.'))
+    }, 'image/png')
+  }
+  image.onerror = () => {
+    URL.revokeObjectURL(svgUrl)
+    reject(new Error('Не удалось отобразить таблицу для копирования.'))
+  }
+  image.src = svgUrl
+})
+
+const downloadReportPng = (blob: Blob, date: string) => {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `itogi-otgruzki-${date}.png`
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
 const normalizeVehicleKey = (value: string) => value.trim().replace(/[\s-]+/g, '').toLocaleUpperCase('ru-RU')
 const normalizePhoneKey = (value: string) => { const digits = value.replace(/\D/g, ''); return digits.length >= 10 ? digits.slice(-10) : digits }
 const normalizeDriverKey = (value: string) => value.trim().replace(/\s+/g, ' ').toLocaleLowerCase('ru-RU')
@@ -131,6 +205,8 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
   const [extraRefrigerated, setExtraRefrigerated] = useState(false)
   const [showExtraForm, setShowExtraForm] = useState(false)
   const [showDailyReport, setShowDailyReport] = useState(false)
+  const [copyingDailyReport, setCopyingDailyReport] = useState(false)
+  const dailyReportSheetRef = useRef<HTMLDivElement | null>(null)
 
   const [loaderName, setLoaderName] = useState('')
   const [editingLoaderId, setEditingLoaderId] = useState<string | null>(null)
@@ -142,6 +218,36 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
   const [scheduleRows, setScheduleRows] = useState<ScheduleDraft[]>([])
   const [scheduleLoading, setScheduleLoading] = useState(false)
   const [scheduleSaving, setScheduleSaving] = useState(false)
+
+  const copyDailyReportImage = async () => {
+    const sheet = dailyReportSheetRef.current
+    if (!sheet || copyingDailyReport) return
+
+    setCopyingDailyReport(true)
+    const imageBlobPromise = renderReportSheetToPng(sheet)
+    try {
+      if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined' && window.isSecureContext) {
+        try {
+          const clipboardItem = new ClipboardItem({ 'image/png': imageBlobPromise })
+          await navigator.clipboard.write([clipboardItem])
+          onNotice('Изображение итогов дня скопировано. Можно вставить его в чат сочетанием Ctrl+V.')
+          return
+        } catch {
+          const imageBlob = await imageBlobPromise
+          downloadReportPng(imageBlob, selectedDate)
+          onNotice('Браузер не разрешил запись изображения в буфер обмена. PNG сохранён на устройство.')
+          return
+        }
+      }
+      const imageBlob = await imageBlobPromise
+      downloadReportPng(imageBlob, selectedDate)
+      onNotice('Копирование изображения недоступно в этом браузере. PNG сохранён на устройство.')
+    } catch (error) {
+      onError(`Не удалось подготовить итоги дня: ${errorMessage(error)}`)
+    } finally {
+      setCopyingDailyReport(false)
+    }
+  }
 
   const monthStart = new Date(month.getFullYear(), month.getMonth(), 1)
   const monthEnd = new Date(month.getFullYear(), month.getMonth() + 1, 0)
@@ -672,8 +778,8 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
         </section>}
     {showDailyReport && <div className="rc-daily-report-overlay" role="dialog" aria-modal="true" aria-label="Итоги отгрузки за день" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowDailyReport(false) }}>
       <div className="rc-daily-report-dialog">
-        <div className="rc-daily-report-toolbar"><div><strong>Итоги дня</strong><span>{dateLong(selectedDate)} · {selectedRows.length} рейсов</span></div><div><button className="button button-secondary" onClick={() => window.print()}><Printer size={14}/> Печать / сохранить PDF</button><button className="icon-button" title="Закрыть" onClick={() => setShowDailyReport(false)}><X size={16}/></button></div></div>
-        <div className={`rc-daily-report-sheet ${selectedRows.length > 10 ? 'is-dense' : ''} ${selectedRows.length > 16 ? 'is-ultra-compact' : ''}`}>
+        <div className="rc-daily-report-toolbar"><div><strong>Итоги дня</strong><span>{dateLong(selectedDate)} · {selectedRows.length} рейсов</span></div><div><button className="button button-secondary" onClick={() => window.print()}><Printer size={14}/> Печать / сохранить PDF</button><button className="button button-secondary rc-report-copy-button" onClick={() => void copyDailyReportImage()} disabled={copyingDailyReport} title="Скопировать отчёт как изображение для вставки в чат"><Copy size={14}/>{copyingDailyReport ? 'Готовим снимок…' : 'Копировать снимок'}</button><button className="icon-button" title="Закрыть" onClick={() => setShowDailyReport(false)}><X size={16}/></button></div></div>
+        <div ref={dailyReportSheetRef} className={`rc-daily-report-sheet ${selectedRows.length > 10 ? 'is-dense' : ''} ${selectedRows.length > 16 ? 'is-ultra-compact' : ''}`}>
           <header className="rc-daily-report-header"><div><span className="rc-report-brand">ПУЛЬС <i>•</i> РЦ</span><h2>Итоги отгрузки</h2><p>{dateLong(selectedDate)}</p></div><div className="rc-report-summary"><span><b>{selectedRows.length}</b> рейсов</span><span><b>{selectedRows.filter((row) => row.is_extra).length}</b> доп.</span><span><b>{selectedRows.filter((row) => row.is_return_trip).length}</b> возвратных</span><span><b>{selectedRows.filter((row) => row.is_not_redeemed).length}</b> не выкуплено</span><span><b>{selectedRows.reduce((sum, row) => sum + fullTotal(row), 0).toLocaleString('ru-RU')}</b> итого</span></div></header>
           {selectedRows.length ? <table className="rc-daily-report-table"><thead><tr><th>Маршрут / рейс</th><th>План / приезд</th><th>Ворота</th><th>Загрузка / убытие</th><th>Автомобиль / водитель / телефон</th><th>Грузчик</th><th>КДКЗ / ИМ сток / O</th><th>КДК / перемещение / R</th></tr></thead><tbody>{selectedRows.map((row) => {
             const first = units.find((unit) => unit.id === row.business_unit_id)
