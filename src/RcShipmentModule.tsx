@@ -78,96 +78,254 @@ const withTimeout = <T,>(promise: Promise<T>, timeoutMs: number, message: string
 
 const renderReportSheetToPng = (element: HTMLElement): Promise<Blob> => new Promise((resolve, reject) => {
   let settled = false
-  let svgUrl = ''
   let timeoutId = 0
-  const image = new Image()
-  const cleanup = () => {
-    if (timeoutId) window.clearTimeout(timeoutId)
-    image.onload = null
-    image.onerror = null
-    if (svgUrl) URL.revokeObjectURL(svgUrl)
-  }
-  const resolveOnce = (blob: Blob) => {
+  const finishResolve = (blob: Blob) => {
     if (settled) return
     settled = true
-    cleanup()
+    if (timeoutId) window.clearTimeout(timeoutId)
     resolve(blob)
   }
-  const rejectOnce = (error: Error) => {
+  const finishReject = (error: Error) => {
     if (settled) return
     settled = true
-    cleanup()
+    if (timeoutId) window.clearTimeout(timeoutId)
     reject(error)
   }
-
-  timeoutId = window.setTimeout(() => {
-    rejectOnce(new Error('Формирование изображения заняло слишком много времени. Попробуйте ещё раз.'))
-  }, 12000)
-
+  timeoutId = window.setTimeout(() => finishReject(new Error('Формирование изображения заняло слишком много времени. Попробуйте ещё раз.')), 12000)
   try {
+    // Draw the report with native Canvas primitives instead of serializing the DOM
+    // into SVG foreignObject. foreignObject can load cross-origin fonts/assets and
+    // taint the canvas, making toBlob() fail with a SecurityError.
     const bounds = element.getBoundingClientRect()
     const width = Math.ceil(Math.max(bounds.width, element.scrollWidth))
     const height = Math.ceil(Math.max(bounds.height, element.scrollHeight))
     if (!width || !height) {
-      rejectOnce(new Error('Не удалось определить размер отчёта.'))
+      finishReject(new Error('Не удалось определить размер отчёта.'))
       return
     }
 
-    const clone = element.cloneNode(true) as HTMLElement
-    const originalNodes = [element, ...Array.from(element.querySelectorAll<HTMLElement>('*'))]
-    const clonedNodes = [clone, ...Array.from(clone.querySelectorAll<HTMLElement>('*'))]
-    originalNodes.forEach((original, index) => {
-      const computed = window.getComputedStyle(original)
-      const target = clonedNodes[index] as HTMLElement | undefined
-      if (!target) return
-      for (let propertyIndex = 0; propertyIndex < computed.length; propertyIndex += 1) {
-        const property = computed.item(propertyIndex)
-        target.style.setProperty(property, computed.getPropertyValue(property), computed.getPropertyPriority(property))
-      }
-    })
-
-    clone.style.setProperty('box-sizing', 'border-box', 'important')
-    clone.style.setProperty('width', `${width}px`, 'important')
-    clone.style.setProperty('height', `${height}px`, 'important')
-    clone.style.setProperty('max-width', 'none', 'important')
-    clone.style.setProperty('max-height', 'none', 'important')
-    clone.style.setProperty('margin', '0', 'important')
-    clone.style.setProperty('overflow', 'visible', 'important')
-    clone.style.setProperty('transform', 'none', 'important')
-
-    const markup = new XMLSerializer().serializeToString(clone)
     const scale = Math.min(2, 10000 / Math.max(width, height), Math.sqrt(24000000 / (width * height)))
-    const outputWidth = Math.max(1, Math.round(width * scale))
-    const outputHeight = Math.max(1, Math.round(height * scale))
-    const svgMarkup = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xhtml="http://www.w3.org/1999/xhtml" width="${outputWidth}" height="${outputHeight}" viewBox="0 0 ${width} ${height}"><foreignObject x="0" y="0" width="${width}" height="${height}"><div xmlns="http://www.w3.org/1999/xhtml">${markup}</div></foreignObject></svg>`
-    svgUrl = URL.createObjectURL(new Blob([svgMarkup], { type: 'image/svg+xml;charset=utf-8' }))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(width * scale))
+    canvas.height = Math.max(1, Math.round(height * scale))
+    const context = canvas.getContext('2d')
+    if (!context) {
+      finishReject(new Error('Браузер не смог подготовить изображение отчёта.'))
+      return
+    }
 
-    image.onload = () => {
-      if (settled) return
-      try {
-        const canvas = document.createElement('canvas')
-        canvas.width = outputWidth
-        canvas.height = outputHeight
-        const context = canvas.getContext('2d')
-        if (!context) {
-          rejectOnce(new Error('Браузер не смог подготовить изображение отчёта.'))
-          return
-        }
-        context.fillStyle = '#ffffff'
-        context.fillRect(0, 0, outputWidth, outputHeight)
-        context.drawImage(image, 0, 0, outputWidth, outputHeight)
-        canvas.toBlob((blob) => {
-          if (blob && blob.size > 0) resolveOnce(blob)
-          else rejectOnce(new Error('Не удалось сформировать PNG-изображение отчёта.'))
-        }, 'image/png')
-      } catch (error) {
-        rejectOnce(error instanceof Error ? error : new Error('Ошибка при создании изображения отчёта.'))
+    context.scale(scale, scale)
+    context.fillStyle = '#ffffff'
+    context.fillRect(0, 0, width, height)
+    context.textBaseline = 'middle'
+
+    const rootRect = element.getBoundingClientRect()
+    const positionOf = (node: Element) => {
+      const rect = node.getBoundingClientRect()
+      return {
+        x: rect.left - rootRect.left + element.scrollLeft,
+        y: rect.top - rootRect.top + element.scrollTop,
+        width: rect.width,
+        height: rect.height
       }
     }
-    image.onerror = () => rejectOnce(new Error('Браузер не смог отобразить таблицу для копирования.'))
-    image.src = svgUrl
+    const textOf = (node: Element) => (node.textContent || '').replace(/\s+/g, ' ').trim()
+    const fontOf = (style: CSSStyleDeclaration, minimum = 6) => {
+      const size = Math.max(minimum, Number.parseFloat(style.fontSize) || 9)
+      const weightValue = Number.parseInt(style.fontWeight, 10)
+      const weight = Number.isFinite(weightValue) && weightValue >= 600 || style.fontWeight === 'bold' ? '700' : '400'
+      return { size, weight, font: `${weight} ${size}px Arial, Helvetica, sans-serif`, color: style.color || '#203449' }
+    }
+    const drawTextElement = (node: Element, overrideText?: string) => {
+      const text = overrideText ?? textOf(node)
+      if (!text) return
+      const box = positionOf(node)
+      const style = window.getComputedStyle(node)
+      const font = fontOf(style)
+      context.font = font.font
+      context.fillStyle = font.color
+      const align = style.textAlign
+      context.textAlign = align === 'center' || align === 'right' ? align : 'left'
+      const x = align === 'center' ? box.x + box.width / 2 : align === 'right' ? box.x + box.width : box.x
+      context.fillText(text, x, box.y + box.height / 2, Math.max(1, box.width))
+      context.textAlign = 'left'
+    }
+    const drawChip = (node: HTMLElement) => {
+      const box = positionOf(node)
+      const style = window.getComputedStyle(node)
+      const background = style.backgroundColor
+      const borderColor = style.borderTopColor
+      const radius = Number.parseFloat(style.borderTopLeftRadius) || 5
+      const r = Math.min(radius, box.width / 2, box.height / 2)
+      context.beginPath()
+      context.moveTo(box.x + r, box.y)
+      context.lineTo(box.x + box.width - r, box.y)
+      context.quadraticCurveTo(box.x + box.width, box.y, box.x + box.width, box.y + r)
+      context.lineTo(box.x + box.width, box.y + box.height - r)
+      context.quadraticCurveTo(box.x + box.width, box.y + box.height, box.x + box.width - r, box.y + box.height)
+      context.lineTo(box.x + r, box.y + box.height)
+      context.quadraticCurveTo(box.x, box.y + box.height, box.x, box.y + box.height - r)
+      context.lineTo(box.x, box.y + r)
+      context.quadraticCurveTo(box.x, box.y, box.x + r, box.y)
+      context.closePath()
+      context.fillStyle = background && background !== 'rgba(0, 0, 0, 0)' ? background : '#f5f8fb'
+      context.fill()
+      context.strokeStyle = borderColor || '#dce5ed'
+      context.lineWidth = 1
+      context.stroke()
+
+      const strong = node.querySelector('b')
+      if (!strong) {
+        drawTextElement(node)
+        return
+      }
+      const paddingLeft = Number.parseFloat(style.paddingLeft) || 0
+      const paddingRight = Number.parseFloat(style.paddingRight) || 0
+      const strongText = textOf(strong)
+      const restText = textOf(node).replace(strongText, '').trim()
+      const normalFont = fontOf(style)
+      const strongFont = fontOf(window.getComputedStyle(strong))
+      context.textAlign = 'left'
+      context.textBaseline = 'middle'
+      context.font = strongFont.font
+      context.fillStyle = strongFont.color
+      const textX = box.x + paddingLeft
+      context.fillText(strongText, textX, box.y + box.height / 2)
+      if (restText) {
+        const strongWidth = context.measureText(strongText).width
+        context.font = normalFont.font
+        context.fillStyle = normalFont.color
+        context.fillText(restText, textX + strongWidth + 4, box.y + box.height / 2, Math.max(1, box.width - paddingLeft - paddingRight - strongWidth - 4))
+      }
+    }
+
+    // Sheet frame and the report heading.
+    context.strokeStyle = '#dce5ed'
+    context.lineWidth = 1
+    context.strokeRect(0.5, 0.5, Math.max(0, width - 1), Math.max(0, height - 1))
+    const brand = element.querySelector('.rc-report-brand')
+    const title = element.querySelector('.rc-daily-report-header h2')
+    const reportDate = element.querySelector('.rc-daily-report-header p')
+    if (brand) drawTextElement(brand)
+    if (title) drawTextElement(title)
+    if (reportDate) drawTextElement(reportDate)
+
+    const summary = element.querySelector('.rc-report-summary')
+    if (summary) summary.querySelectorAll<HTMLElement>('span').forEach(drawChip)
+
+    const reportHeader = element.querySelector<HTMLElement>('.rc-daily-report-header')
+    if (reportHeader) {
+      const headerBox = positionOf(reportHeader)
+      const style = window.getComputedStyle(reportHeader)
+      const borderWidth = Number.parseFloat(style.borderBottomWidth) || 2
+      context.fillStyle = style.borderBottomColor || '#2386b8'
+      context.fillRect(headerBox.x, headerBox.y + headerBox.height - borderWidth, headerBox.width, borderWidth)
+    }
+
+    // Rebuild the table from its live DOM cells. Text and borders are painted
+    // directly, so no external image, webfont, stylesheet or SVG resource is used.
+    const table = element.querySelector<HTMLTableElement>('.rc-daily-report-table')
+    if (table) {
+      const rows = Array.from(table.querySelectorAll<HTMLTableRowElement>('tr'))
+      rows.forEach((row) => {
+        const cells = Array.from(row.cells)
+        cells.forEach((cell) => {
+          const box = positionOf(cell)
+          if (!box.width || !box.height) return
+          const cellStyle = window.getComputedStyle(cell)
+          const rowStyle = window.getComputedStyle(row)
+          const ownBackground = cellStyle.backgroundColor
+          const rowBackground = rowStyle.backgroundColor
+          const background = ownBackground && ownBackground !== 'rgba(0, 0, 0, 0)'
+            ? ownBackground
+            : rowBackground && rowBackground !== 'rgba(0, 0, 0, 0)' ? rowBackground : '#ffffff'
+          context.fillStyle = background
+          context.fillRect(box.x, box.y, box.width, box.height)
+          context.strokeStyle = cellStyle.borderTopColor || '#d7e1e9'
+          context.lineWidth = Math.max(0.7, Number.parseFloat(cellStyle.borderTopWidth) || 1)
+          context.strokeRect(box.x + 0.35, box.y + 0.35, Math.max(0, box.width - 0.7), Math.max(0, box.height - 0.7))
+
+          const paddingLeft = Number.parseFloat(cellStyle.paddingLeft) || 4
+          const paddingRight = Number.parseFloat(cellStyle.paddingRight) || 4
+          const paddingTop = Number.parseFloat(cellStyle.paddingTop) || 3
+          const paddingBottom = Number.parseFloat(cellStyle.paddingBottom) || 3
+          const contentWidth = Math.max(8, box.width - paddingLeft - paddingRight - 2)
+          const textItems: { text: string; style: CSSStyleDeclaration; marginTop: number }[] = []
+          Array.from(cell.childNodes).forEach((child) => {
+            if (child.nodeType === Node.TEXT_NODE) {
+              const text = (child.textContent || '').replace(/\s+/g, ' ').trim()
+              if (text) textItems.push({ text, style: cellStyle, marginTop: 0 })
+            } else if (child.nodeType === Node.ELEMENT_NODE) {
+              const childElement = child as HTMLElement
+              if (childElement.tagName.toLowerCase() === 'svg') return
+              const text = textOf(childElement)
+              if (text) {
+                const childStyle = window.getComputedStyle(childElement)
+                textItems.push({ text, style: childStyle, marginTop: Number.parseFloat(childStyle.marginTop) || 0 })
+              }
+            }
+          })
+          if (!textItems.length) {
+            const text = textOf(cell)
+            if (text) textItems.push({ text, style: cellStyle, marginTop: 0 })
+          }
+
+          const wrappedItems = textItems.map((item) => {
+            const font = fontOf(item.style, 5.5)
+            context.font = font.font
+            const words = item.text.split(/\s+/)
+            const lines: string[] = []
+            let line = ''
+            words.forEach((word) => {
+              const candidate = line ? `${line} ${word}` : word
+              if (line && context.measureText(candidate).width > contentWidth) {
+                lines.push(line)
+                line = word
+              } else line = candidate
+            })
+            if (line) lines.push(line)
+            const lineHeightValue = Number.parseFloat(item.style.lineHeight)
+            const lineHeight = Number.isFinite(lineHeightValue) ? lineHeightValue : font.size * 1.25
+            return { ...item, font, lines, lineHeight }
+          })
+          const contentHeight = wrappedItems.reduce((sum, item) => sum + item.lines.length * item.lineHeight + item.marginTop, 0)
+          const verticalAlign = cellStyle.verticalAlign
+          let cursorY = box.y + paddingTop + (verticalAlign === 'middle' ? Math.max(0, (box.height - paddingTop - paddingBottom - contentHeight) / 2) : 0)
+          wrappedItems.forEach((item) => {
+            cursorY += item.marginTop
+            context.font = item.font.font
+            context.fillStyle = item.font.color
+            context.textAlign = cellStyle.textAlign === 'center' ? 'center' : cellStyle.textAlign === 'right' ? 'right' : 'left'
+            const textX = context.textAlign === 'center'
+              ? box.x + box.width / 2
+              : context.textAlign === 'right' ? box.x + box.width - paddingRight : box.x + paddingLeft
+            item.lines.forEach((line) => {
+              context.fillText(line, textX, cursorY + item.font.size, contentWidth)
+              cursorY += item.lineHeight
+            })
+          })
+          context.textAlign = 'left'
+        })
+      })
+    }
+
+    // Footer labels and its top separator.
+    const footer = element.querySelector<HTMLElement>('.rc-daily-report-footer')
+    if (footer) {
+      const footerBox = positionOf(footer)
+      const footerStyle = window.getComputedStyle(footer)
+      const borderWidth = Number.parseFloat(footerStyle.borderTopWidth) || 1
+      context.fillStyle = footerStyle.borderTopColor || '#dce4eb'
+      context.fillRect(footerBox.x, footerBox.y, footerBox.width, borderWidth)
+      footer.querySelectorAll('span').forEach((node) => drawTextElement(node))
+    }
+
+    canvas.toBlob((blob) => {
+      if (blob && blob.size > 0) finishResolve(blob)
+      else finishReject(new Error('Не удалось сформировать PNG-изображение отчёта.'))
+    }, 'image/png')
   } catch (error) {
-    rejectOnce(error instanceof Error ? error : new Error('Не удалось подготовить изображение отчёта.'))
+    finishReject(error instanceof Error ? error : new Error('Не удалось подготовить изображение отчёта.'))
   }
 })
 
