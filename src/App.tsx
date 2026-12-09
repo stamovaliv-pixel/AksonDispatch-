@@ -130,6 +130,8 @@ const roleDescriptions: Record<PortalRole, string> = {
 const dispatcherPositions: DispatcherPosition[] = ['Диспетчер', 'Руководитель РЦ', 'Старший смены РЦ']
 const portalRoleOf = (profile: Pick<Profile, 'portal_role' | 'role'>): PortalRole => profile.portal_role || profile.role
 const isPortalOnlyRole = (role: PortalRole) => role === 'technician' || role === 'security'
+// The SБРЦ observer remains portal-only but can use personal notifications.
+const canAccessNotifications = (role: PortalRole) => role !== 'technician'
 const canAccessStatisticsJournal = (profile: Pick<Profile, 'portal_role' | 'role'>) => ['super_admin', 'admin', 'dispatcher'].includes(portalRoleOf(profile))
 // Only transport operators (legacy portal role: dispatcher), admins and super admins may manage the carrier directory.
 const canManageTransportCarriers = (profile: Pick<Profile, 'portal_role' | 'role'>) => ['dispatcher', 'admin', 'super_admin'].includes(portalRoleOf(profile))
@@ -355,7 +357,7 @@ function App() {
     }
   }, [profile?.id, month.getTime(), showPrevious30Days])
   useEffect(() => {
-    if (!profile || !supabase || isPortalOnlyRole(portalRoleOf(profile))) { setNotifications([]); setPushEnabled(false); return }
+    if (!profile || !supabase || !canAccessNotifications(portalRoleOf(profile))) { setNotifications([]); setPushEnabled(false); return }
     const client = supabase
     let active = true
     setNotificationPanelOpen(false)
@@ -635,7 +637,7 @@ function App() {
   }
 
   async function enableBrowserPush() {
-    if (!supabase || !profile || isPortalOnlyRole(portalRoleOf(profile))) return
+    if (!supabase || !profile || !canAccessNotifications(portalRoleOf(profile))) return
     if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
       setNotice('Этот браузер не поддерживает push-уведомления. Используйте актуальную версию Chrome или Edge.')
       return
@@ -1380,7 +1382,7 @@ function App() {
     <header className="app-topbar">
       <button className="mobile-menu icon-button" aria-label="Открыть меню" onClick={() => setSidebarOpen(!sidebarOpen)}><Menu size={19} /></button>
       <div className="brand-area"><img className="puls-brand-logo" src={theme === 'dark' ? '/assets/puls-logo-approved-dark.png' : '/assets/puls-logo-approved.png'} alt="ПУЛЬС — портал управления логистикой и сервисом" /></div>
-      <div className="topbar-right"><div className="today-chip"><CalendarDays size={15} /><span>{today.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}</span></div><button className="icon-button" title={theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}</button>{!isPortalOnly && (
+      <div className="topbar-right"><div className="today-chip"><CalendarDays size={15} /><span>{today.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}</span></div><button className="icon-button" title={theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}</button>{(!isPortalOnly || portalRoleOf(profile) === 'security') && (
         <div className="notification-anchor">
           <button className="icon-button notification-bell" title="Уведомления" aria-label="Уведомления" onClick={() => { setNotificationPanelOpen((open) => !open); setNotificationSettingsOpen(false) }}>
             <Bell size={18}/>
