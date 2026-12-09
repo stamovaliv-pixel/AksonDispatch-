@@ -12,7 +12,7 @@
 .rc-shipment-kpis strong { color: var(--text); font-size: 21px; font-weight: 850; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
 .rc-shipment-kpis strong i { color: var(--muted-2); font-style: normal; font-size: 11px; font-weight: 650; }
 .rc-shipment-kpis small { color: var(--muted-2); font-size: 8px; line-height: 1.4; }
-.rc-shipment-workspace { display: grid; grid-template-columns: minmax(310px, .82fr) minmax(440px, 1.35fr); gap: 13px; align-items: start; }
+.rc-shipment-workspace { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; align-items: start; }
 .rc-calendar-card { min-width: 0; padding: 15px; }
 .rc-calendar-head, .rc-day-title, .rc-editor-head, .rc-section-head, .rc-schedule-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .rc-calendar-head h3, .rc-section-head h3 { display: flex; align-items: center; gap: 7px; margin: 0; color: var(--text); font-size: 12px; font-weight: 800; }
@@ -234,7 +234,7 @@ html[data-theme="dark"] .rc-day-kpis > div, html[data-theme="dark"] .rc-calculat
 html[data-theme="dark"] .rc-calendar-day em, html[data-theme="dark"] .rc-record-main em, html[data-theme="dark"] .rc-extra-pill { color: #f0bf75; background: rgba(180,120,40,.16); }
 
 @media (max-width: 1250px) {
-  .rc-shipment-workspace { grid-template-columns: minmax(280px,.8fr) minmax(360px,1.2fr); }
+  .rc-shipment-workspace { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rc-reference-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
 }
 @media (max-width: 950px) {
@@ -396,7 +396,7 @@ html[data-theme="dark"] .rc-calendar-day em, html[data-theme="dark"] .rc-record-
 /* PATCH-33: balanced shipment workspace and full-width editor. */
 .rc-shipment-workspace {
   display: grid;
-  grid-template-columns: minmax(380px, .85fr) minmax(480px, 1.4fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
   align-items: stretch;
 }
@@ -461,7 +461,7 @@ html[data-theme="dark"] .rc-calendar-day em, html[data-theme="dark"] .rc-record-
 
 @media (max-width: 1250px) {
   .rc-shipment-workspace {
-    grid-template-columns: minmax(320px, .82fr) minmax(400px, 1.3fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .rc-shipment-editor .rc-editor-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));

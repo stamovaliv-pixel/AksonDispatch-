@@ -877,13 +877,11 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
           const refrigerated = rows.filter((row) => row.is_refrigerated).length
           const doubleTrips = rows.filter((row) => row.is_double_trip).length
           const returnTrips = rows.filter((row) => row.is_return_trip && row.return_source_active).length
-          const complete = rows.filter(dispatcherDone).length
           const isSelected = date === selectedDate
           return <button type="button" key={date} className={`rc-calendar-day ${!isCurrentMonth ? 'outside' : ''} ${isSelected ? 'selected' : ''} ${date === todayMsk() ? 'today' : ''}`} onClick={() => { if (date === selectedDate || !confirmDiscardDraft()) return; if (!isCurrentMonth) setMonth(new Date(day.getFullYear(), day.getMonth(), 1)); setSelectedDate(date); setSelectedShipmentId(null); setShowExtraForm(false) }}>
             <span className="rc-calendar-day-top"><span className="rc-calendar-day-number">{day.getDate()}</span>{rows.length > 0 && <span className="rc-calendar-day-count" title={`${rows.length} рейсов`}>{rows.length}</span>}</span>
             {rows.length > 0 && <span className="rc-calendar-indicators" aria-label={`Рейсов: ${rows.length}`}>
               {outbound > 0 && <span className="rc-calendar-indicator rc-indicator-outbound" title={`Отгрузка РЦ: ${outbound}`}><Truck size={10}/><b>{outbound}</b></span>}
-              {complete > 0 && <span className="rc-calendar-indicator rc-indicator-complete" title={`Данные диспетчера внесены: ${complete}`}><CheckCircle2 size={10}/><b>{complete}</b></span>}
               {extras > 0 && <span className="rc-calendar-indicator rc-indicator-extra" title={`Дополнительные рейсы: ${extras}`}><Plus size={10}/><b>{extras}</b></span>}
               {notRedeemed > 0 && <span className="rc-calendar-indicator rc-indicator-cancelled" title={`Не выкуплен: ${notRedeemed}`}><Ban size={10}/><b>{notRedeemed}</b></span>}
               {refrigerated > 0 && <span className="rc-calendar-indicator rc-indicator-refrigerated" title={`Рефрижератор: ${refrigerated}`}><Snowflake size={10}/><b>{refrigerated}</b></span>}
@@ -894,7 +892,6 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
         })}</div>
         <div className="rc-calendar-legend">
           <span className="rc-indicator-outbound"><Truck size={11}/> Отгрузка РЦ</span>
-          <span className="rc-indicator-complete"><CheckCircle2 size={11}/> Данные диспетчера внесены</span>
           <span className="rc-indicator-extra"><Plus size={11}/> Дополнительный рейс</span>
           <span className="rc-indicator-cancelled"><Ban size={11}/> Не выкуплен</span>
           <span className="rc-indicator-refrigerated"><Snowflake size={11}/> Рефрижератор</span>
