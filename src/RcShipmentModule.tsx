@@ -71,8 +71,28 @@ const normalizePhoneKey = (value: string) => { const digits = value.replace(/\D/
 const normalizeDriverKey = (value: string) => value.trim().replace(/\s+/g, ' ').toLocaleLowerCase('ru-RU')
 const moneylessTotal = (row: ShipmentRow) => (Number(row.kdkz) || 0) + (Number(row.im_stock) || 0)
 const fullTotal = (row: ShipmentRow) => moneylessTotal(row) + (Number(row.kdk) || 0) + (Number(row.auto_fill_move) || 0)
-const dispatcherDone = (row: ShipmentRow) => row.is_not_redeemed || Boolean(row.business_unit_id && (row.is_extra || row.is_return_trip || row.plan_time) && row.trip_number && row.arrival_time && row.gate && row.vehicle_number && row.phone)
-const shiftDone = (row: ShipmentRow) => Boolean(row.loading_start && row.loading_end && row.departure_time && row.loader_id && row.kdkz !== null && row.im_stock !== null && row.kdk !== null && row.auto_fill_move !== null)
+const hasFilledValue = (value: string | number | null | undefined) =>
+  typeof value === 'string' ? value.trim().length > 0 : value !== null && value !== undefined
+const hasNumericValue = (value: number | null | undefined) =>
+  value !== null && value !== undefined && Number.isFinite(Number(value))
+const dispatcherDone = (row: ShipmentRow) => {
+  if (row.is_not_redeemed) return true
+  const requiredFields: (string | null | undefined)[] = [
+    row.business_unit_id,
+    ...(!row.is_extra && !row.is_return_trip ? [row.plan_time] : []),
+    row.trip_number,
+    row.arrival_time,
+    row.gate,
+    row.vehicle_number,
+    row.phone,
+    row.driver_name,
+    ...(row.is_double_trip ? [row.second_business_unit_id] : [])
+  ]
+  return requiredFields.every(hasFilledValue)
+}
+const shiftDone = (row: ShipmentRow) =>
+  [row.loading_start, row.loading_end, row.departure_time, row.loader_id].every(hasFilledValue)
+  && [row.kdkz, row.im_stock, row.kdk, row.auto_fill_move].every(hasNumericValue)
 
 export default function RcShipmentModule({ page, profile, onNotice, onError }: {
   page: RcPage
