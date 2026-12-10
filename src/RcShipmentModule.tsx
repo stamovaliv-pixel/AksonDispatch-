@@ -65,6 +65,20 @@ const dateLong = (value: string) => parseISO(value).toLocaleDateString('ru-RU', 
 const dateShort = (value: string) => parseISO(value).toLocaleDateString('ru-RU', { day: '2-digit', month: 'short' })
 const num = (value: number | null | undefined) => value === null || value === undefined ? '' : String(value)
 const normalizeTime = (value: string | null | undefined) => value ? value.slice(0, 5) : ''
+const normalizeShipmentFieldValue = (field: keyof ShipmentRow, value: unknown): unknown => {
+  if (['arrival_time', 'loading_start', 'loading_end', 'departure_time'].includes(field)) {
+    return normalizeTime(typeof value === 'string' ? value : null) || null
+  }
+  if (['plan_time', 'trip_number', 'gate', 'vehicle_number', 'phone', 'driver_name'].includes(field)) {
+    return typeof value === 'string' ? value.trim() || null : null
+  }
+  if (['kdkz', 'im_stock', 'kdk', 'auto_fill_move'].includes(field)) {
+    return value === null || value === undefined || value === '' ? null : Number(value)
+  }
+  if (['is_double_trip', 'is_refrigerated', 'is_not_redeemed'].includes(field)) return Boolean(value)
+  if (['business_unit_id', 'second_business_unit_id', 'loader_id'].includes(field)) return value || null
+  return value ?? null
+}
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'Не удалось выполнить операцию.'
 
 const withTimeout = <T,>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> =>
@@ -410,6 +424,7 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
   const [generating, setGenerating] = useState(false)
   const [selectedShipmentId, setSelectedShipmentId] = useState<string | null>(null)
   const [draft, setDraft] = useState<ShipmentRow | null>(null)
+  const preserveDraftOnRowRefresh = useRef(false)
   const [extraUnitId, setExtraUnitId] = useState('')
   const [extraPlanTime, setExtraPlanTime] = useState('')
   const [extraRefrigerated, setExtraRefrigerated] = useState(false)
@@ -496,7 +511,9 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
     ...(dispatcherFields ? ['business_unit_id','is_double_trip','second_business_unit_id','driver_name','plan_time','trip_number','arrival_time','gate','vehicle_number','phone','is_not_redeemed','is_refrigerated'] as (keyof ShipmentRow)[] : []),
     ...(canEditShiftData ? ['loading_start','loading_end','departure_time','loader_id','kdkz','im_stock','kdk','auto_fill_move'] as (keyof ShipmentRow)[] : [])
   ]
-  const draftIsDirty = Boolean(draft && selectedRow && dirtyFields.some((field) => draft[field] !== selectedRow[field]))
+  const draftIsDirty = Boolean(draft && selectedRow && dirtyFields.some((field) =>
+    !Object.is(normalizeShipmentFieldValue(field, draft[field]), normalizeShipmentFieldValue(field, selectedRow[field]))
+  ))
   function confirmDiscardDraft() {
     return !draftIsDirty || window.confirm('Есть несохранённые изменения в карточке рейса. Отменить их и перейти дальше?')
   }
@@ -586,7 +603,13 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
     if (selectedRows.length && !selectedRows.some((row) => row.id === selectedShipmentId)) setSelectedShipmentId(selectedRows[0].id)
     if (!selectedRows.length) { setSelectedShipmentId(null); setDraft(null) }
   }, [selectedDate, selectedRows.map((row) => row.id).join('|')])
-  useEffect(() => { setDraft(selectedRow ? { ...selectedRow } : null) }, [selectedRow])
+  useEffect(() => {
+    if (preserveDraftOnRowRefresh.current) {
+      preserveDraftOnRowRefresh.current = false
+      return
+    }
+    setDraft(selectedRow ? { ...selectedRow } : null)
+  }, [selectedRow])
 
   function changeMonth(delta: number) {
     if (!confirmDiscardDraft()) return
@@ -670,47 +693,114 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
   }
 
   async function saveShipment() {
-    if (!supabase || !draft) return
-    const payload: Record<string, unknown> = {}
+    if (!supabase || !draft || !selectedRow || draft.id !== selectedRow.id) return
+    const candidatePayload: Record<string, unknown> = {}
     if (dispatcherFields) {
       if (draft.is_double_trip && (!draft.second_business_unit_id || draft.second_business_unit_id === draft.business_unit_id)) {
         onError('Для сдвоенного рейса выберите две разные бизнес-единицы: промежуточную и конечную.')
         return
       }
       if (!draft.is_return_trip) {
-        payload.business_unit_id = draft.business_unit_id
-        payload.is_double_trip = Boolean(draft.is_double_trip)
-        payload.second_business_unit_id = draft.is_double_trip ? draft.second_business_unit_id : null
+        candidatePayload.business_unit_id = draft.business_unit_id
+        candidatePayload.is_double_trip = Boolean(draft.is_double_trip)
+        candidatePayload.second_business_unit_id = draft.is_double_trip ? draft.second_business_unit_id : null
       }
-      payload.driver_name = draft.driver_name?.trim() || null
-      payload.plan_time = draft.plan_time?.trim() || null
-      payload.trip_number = draft.trip_number?.trim() || null
-      payload.arrival_time = normalizeTime(draft.arrival_time) || null
-      payload.gate = draft.gate?.trim() || null
-      payload.vehicle_number = draft.vehicle_number?.trim() || null
-      payload.phone = draft.phone?.trim() || null
-      payload.is_refrigerated = Boolean(draft.is_refrigerated)
-      if (!draft.is_extra && !draft.is_return_trip) payload.is_not_redeemed = draft.is_not_redeemed
+      candidatePayload.driver_name = draft.driver_name?.trim() || null
+      candidatePayload.plan_time = draft.plan_time?.trim() || null
+      candidatePayload.trip_number = draft.trip_number?.trim() || null
+      candidatePayload.arrival_time = normalizeTime(draft.arrival_time) || null
+      candidatePayload.gate = draft.gate?.trim() || null
+      candidatePayload.vehicle_number = draft.vehicle_number?.trim() || null
+      candidatePayload.phone = draft.phone?.trim() || null
+      candidatePayload.is_refrigerated = Boolean(draft.is_refrigerated)
+      if (!draft.is_extra && !draft.is_return_trip) candidatePayload.is_not_redeemed = draft.is_not_redeemed
     }
     if (canEditShiftData) {
-      payload.loading_start = normalizeTime(draft.loading_start) || null
-      payload.loading_end = normalizeTime(draft.loading_end) || null
-      payload.departure_time = normalizeTime(draft.departure_time) || null
-      payload.loader_id = draft.loader_id || null
-      payload.kdkz = draft.kdkz === null ? null : Number(draft.kdkz)
-      payload.im_stock = draft.im_stock === null ? null : Number(draft.im_stock)
-      payload.kdk = draft.kdk === null ? null : Number(draft.kdk)
-      payload.auto_fill_move = draft.auto_fill_move === null ? null : Number(draft.auto_fill_move)
+      candidatePayload.loading_start = normalizeTime(draft.loading_start) || null
+      candidatePayload.loading_end = normalizeTime(draft.loading_end) || null
+      candidatePayload.departure_time = normalizeTime(draft.departure_time) || null
+      candidatePayload.loader_id = draft.loader_id || null
+      candidatePayload.kdkz = draft.kdkz === null ? null : Number(draft.kdkz)
+      candidatePayload.im_stock = draft.im_stock === null ? null : Number(draft.im_stock)
+      candidatePayload.kdk = draft.kdk === null ? null : Number(draft.kdk)
+      candidatePayload.auto_fill_move = draft.auto_fill_move === null ? null : Number(draft.auto_fill_move)
     }
-    if (!Object.keys(payload).length) return
+
+    // Send only fields that this user actually changed. Keep the raw database
+    // values as the baseline so the server can detect same-field conflicts.
+    const changes: Record<string, unknown> = {}
+    const originalValues: Record<string, unknown> = {}
+    Object.entries(candidatePayload).forEach(([rawField, value]) => {
+      const field = rawField as keyof ShipmentRow
+      const nextValue = normalizeShipmentFieldValue(field, value)
+      const originalValue = selectedRow[field]
+      const normalizedOriginal = normalizeShipmentFieldValue(field, originalValue)
+      if (!Object.is(nextValue, normalizedOriginal)) {
+        changes[rawField] = nextValue
+        originalValues[rawField] = originalValue ?? null
+      }
+    })
+
+    if (!Object.keys(changes).length) return
+
     setSaving(true)
-    const { error } = await supabase.from('rc_shipments').update(payload).eq('id', draft.id)
-    if (error) onError(`Не удалось сохранить рейс: ${error.message}`)
-    else {
+    try {
+      const { data, error } = await supabase.rpc('update_rc_shipment_fields', {
+        p_shipment_id: draft.id,
+        p_original_values: originalValues,
+        p_changes: changes
+      })
+      if (error) {
+        onError(`Не удалось сохранить рейс: ${error.message}. Проверьте применение миграции 0035_rc_shipment_concurrent_field_updates.sql.`)
+        return
+      }
+
+      const result = data as {
+        status?: string
+        conflicts?: string[]
+        current_row?: ShipmentRow
+      } | null
+
+      if (result?.status === 'conflict' && result.current_row) {
+        const currentRow = result.current_row
+        const labels: Partial<Record<keyof ShipmentRow, string>> = {
+          business_unit_id: 'Бизнес-единица', is_double_trip: 'Сдвоенный рейс',
+          second_business_unit_id: 'Конечная БЕ', driver_name: 'Водитель',
+          plan_time: 'Плановое время', trip_number: 'Номер рейса', arrival_time: 'Время приезда',
+          gate: 'Ворота', vehicle_number: 'Номер автомобиля', phone: 'Телефон',
+          is_not_redeemed: 'Не выкуплен', is_refrigerated: 'Рефрижератор',
+          loading_start: 'Начало загрузки', loading_end: 'Окончание загрузки',
+          departure_time: 'Убытие', loader_id: 'Грузчик', kdkz: 'КДКЗ',
+          im_stock: 'ИМ сток', kdk: 'КДК', auto_fill_move: 'Автополнение / перемещение'
+        }
+        const conflictDetails = (result.conflicts || []).map((rawField) => {
+          const field = rawField as keyof ShipmentRow
+          const show = (value: unknown) => value === null || value === undefined || value === '' ? 'пусто' : String(value)
+          return `${labels[field] || rawField}: в базе «${show(currentRow[field])}», у вас «${show(changes[rawField])}»`
+        })
+
+        // Refresh untouched values from the database, but keep the user's
+        // attempted edits in the form. A second Save is an explicit decision
+        // to apply those values over the conflicting server values.
+        preserveDraftOnRowRefresh.current = true
+        setShipments((current) => current.map((row) => row.id === currentRow.id ? currentRow : row))
+        setDraft({ ...currentRow, ...changes } as ShipmentRow)
+        onError(`Другой сотрудник уже изменил ${conflictDetails.join('; ')}. Ваши значения оставлены в форме, но не сохранены. Проверьте их и нажмите «Сохранить рейс» повторно только если хотите применить именно свои значения.`)
+        return
+      }
+
+      if (result?.status !== 'saved' && result?.status !== 'unchanged') {
+        onError('Не удалось сохранить рейс: сервер вернул неожиданный ответ. Обновите карточку и попробуйте ещё раз.')
+        return
+      }
+
       onNotice('Данные рейса сохранены.')
       await loadShipments()
+    } catch (error) {
+      onError(`Не удалось сохранить рейс: ${errorMessage(error)}`)
+    } finally {
+      setSaving(false)
     }
-    setSaving(false)
   }
 
   async function toggleActive(table: 'rc_shipment_loaders' | 'rc_shipment_vehicles' | 'rc_shipment_gates', id: string, value: boolean) {
