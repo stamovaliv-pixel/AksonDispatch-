@@ -56,8 +56,10 @@ Deno.serve(async (req) => {
   const {error:updateError} = await db.from("transport_requests").update({
     transport_date:minusOne(arrivalDate),
     request_comment:comment || null,
-    registry_file_path:newPath,
-    registry_file_name:newPath ? registryName : null,
+    // DockSlot may send booking updates without a registry. In that case,
+    // preserve the registry already attached in PULSE instead of clearing it.
+    registry_file_path:newPath ?? request.registry_file_path,
+    registry_file_name:newPath ? registryName : request.registry_file_name,
     dockslot_arrival_date:arrivalDate,dockslot_slot_hour:slotHour,
     rc_arrival_slot_date:arrivalDate,rc_arrival_slot_hour:slotHour,rc_arrival_slot_source:"dockslot",
     dockslot_sync_status:"booked",dockslot_sync_error:null,dockslot_synced_at:new Date().toISOString()
@@ -66,10 +68,18 @@ Deno.serve(async (req) => {
     if (newPath) await db.storage.from("dispatch-files").remove([newPath]);
     return json({error:updateError.message},409);
   }
-  if (request.registry_file_path && request.registry_file_path !== newPath) await db.storage.from("dispatch-files").remove([request.registry_file_path]);
+  // Remove the previous object only after a replacement was uploaded and saved.
+  if (newPath && request.registry_file_path && request.registry_file_path !== newPath) {
+    await db.storage.from("dispatch-files").remove([request.registry_file_path]);
+  }
   await db.from("dockslot_integration_events").insert({
     request_id:requestId,direction:"dockslot_to_puls",event_type:"upsert",status:"success",
-    details:{arrival_date:arrivalDate,slot_hour:slotHour,registry_updated:!!newPath}
+    details:{
+      arrival_date:arrivalDate,
+      slot_hour:slotHour,
+      registry_updated:!!newPath,
+      registry_action:newPath ? "replaced" : "kept"
+    }
   });
   return json({ok:true,arrival_date:arrivalDate,slot_hour:slotHour});
 });
