@@ -13,6 +13,8 @@ const datePlusOne = (date: string) => {
   return d.toISOString().slice(0, 10);
 };
 
+type RegistryAction = "keep" | "replace" | "delete";
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -87,19 +89,46 @@ Deno.serve(async (req) => {
       if (!Number.isInteger(slotHour) || slotHour < 0 || slotHour > 23) {
         return json({ error: "Некорректный час прибытия. Допустимы интервалы от 00:00 до 23:00." }, 400);
       }
+
+      const requestedRegistryAction = typeof body.registry_action === "string"
+        ? body.registry_action.trim().toLowerCase()
+        : "";
+      if (requestedRegistryAction && !["keep", "replace", "delete"].includes(requestedRegistryAction)) {
+        return json({ error: "Некорректное действие с реестром. Допустимы keep, replace или delete." }, 400);
+      }
+
+      // An attached PULSE registry is sent as a signed URL. If the PULSE row
+      // has no registry, default to keep so DockSlot's copy is not erased.
+      const registryAction: RegistryAction = (requestedRegistryAction as RegistryAction) ||
+        (request.registry_file_path ? "replace" : "keep");
+      if (registryAction === "delete" && request.registry_file_path) {
+        return json({ error: "Сначала удалите вложение из заявки ПУЛЬС, затем отдельно синхронизируйте явное удаление в DockSlot." }, 409);
+      }
       let registryUrl: string | null = null;
-      if (request.registry_file_path) {
+      if (registryAction === "replace") {
+        if (!request.registry_file_path) return json({ error: "Нельзя заменить реестр: файл не прикреплён к заявке ПУЛЬС." }, 409);
         const { data: signed, error: signError } = await admin.storage.from("dispatch-files")
           .createSignedUrl(request.registry_file_path, 120);
         if (signError || !signed?.signedUrl) throw new Error("Не удалось подготовить защищённую ссылку на реестр ПУЛЬС.");
         registryUrl = signed.signedUrl;
       }
-      const result = await callDock({
-        action, request_id: request.id, request_no: request.request_no,
-        business_unit_id: request.business_unit_id, arrival_date: arrivalDate,
-        slot_hour: slotHour, comment: request.request_comment || request.dispatcher_comment || "",
-        registry_url: registryUrl, registry_name: request.registry_file_name || "",
-      });
+
+      const syncPayload: Record<string, unknown> = {
+        action,
+        request_id: request.id,
+        request_no: request.request_no,
+        business_unit_id: request.business_unit_id,
+        arrival_date: arrivalDate,
+        slot_hour: slotHour,
+        comment: request.request_comment || request.dispatcher_comment || "",
+        registry_action: registryAction,
+      };
+      if (registryAction === "replace") {
+        syncPayload.registry_url = registryUrl;
+        syncPayload.registry_name = request.registry_file_name || "registry.xlsx";
+      }
+
+      const result = await callDock(syncPayload);
       const { error: saveError } = await admin.from("transport_requests").update({
         rc_arrival_slot_date: arrivalDate,
         rc_arrival_slot_hour: slotHour,
@@ -112,11 +141,20 @@ Deno.serve(async (req) => {
         dockslot_synced_at: new Date().toISOString(),
       }).eq("id", request.id);
       if (saveError) throw new Error("Бронь создана в DockSlot, но не удалось сохранить связь в ПУЛЬС: " + saveError.message);
+
       await admin.from("dockslot_integration_events").insert({
-        request_id: request.id, direction: "puls_to_dockslot", event_type: action,
-        status: "success", details: { arrival_date: arrivalDate, slot_hour: slotHour, booking_id: result.booking_id },
+        request_id: request.id,
+        direction: "puls_to_dockslot",
+        event_type: action,
+        status: "success",
+        details: {
+          arrival_date: arrivalDate,
+          slot_hour: slotHour,
+          booking_id: result.booking_id,
+          registry_action: registryAction,
+        },
       });
-      return json(result);
+      return json({ ...result, registry_action: registryAction });
     }
 
     if (action === "cancel") {
