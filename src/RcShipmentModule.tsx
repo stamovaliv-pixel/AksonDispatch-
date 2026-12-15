@@ -385,11 +385,14 @@ function MoveTripGlyph({ size = 14 }: { size?: number }) {
     aria-hidden="true"
     focusable="false"
   >
-    {/* Straight horizontal transfer: the shaft and arrowhead run point-centre to point-centre. */}
-    <path d="M3 6H17" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"/>
-    <path d="M13.8 3.1L17 6L13.8 8.9" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"/>
-    <circle cx="3" cy="6" r="2.25" fill="currentColor"/>
-    <circle cx="17" cy="6" r="2.25" stroke="currentColor" strokeWidth="1.45"/>
+    {/* Three right-facing chevrons: compact visual cue for moving a shipment forward. */}
+    <path
+      d="M1.8 1.7L6.1 6L1.8 10.3 M7.1 1.7L11.4 6L7.1 10.3 M12.4 1.7L16.7 6L12.4 10.3"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
   </svg>
 }
 const hasFilledValue = (value: string | number | null | undefined) =>
