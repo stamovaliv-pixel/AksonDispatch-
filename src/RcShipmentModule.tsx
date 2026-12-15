@@ -379,16 +379,17 @@ function MoveTripGlyph({ size = 14 }: { size?: number }) {
   return <svg
     className="rc-move-glyph"
     width={size}
-    height={Math.round(size * 0.78)}
-    viewBox="0 0 18 14"
+    height={Math.round(size * 0.6)}
+    viewBox="0 0 20 12"
     fill="none"
     aria-hidden="true"
     focusable="false"
   >
-    <circle cx="2.6" cy="10.1" r="2" fill="currentColor"/>
-    <path d="M5 9.6C6.1 4.1 10.8 2.6 13.7 7.5" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round"/>
-    <path d="M11.5 6.4L13.9 8.4L14.8 5.5" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round"/>
-    <circle cx="15.2" cy="10.1" r="2" stroke="currentColor" strokeWidth="1.45"/>
+    {/* Straight horizontal transfer: the shaft and arrowhead run point-centre to point-centre. */}
+    <path d="M3 6H17" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"/>
+    <path d="M13.8 3.1L17 6L13.8 8.9" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"/>
+    <circle cx="3" cy="6" r="2.25" fill="currentColor"/>
+    <circle cx="17" cy="6" r="2.25" stroke="currentColor" strokeWidth="1.45"/>
   </svg>
 }
 const hasFilledValue = (value: string | number | null | undefined) =>

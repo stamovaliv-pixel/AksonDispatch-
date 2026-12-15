@@ -861,15 +861,19 @@ html[data-theme="dark"] .rc-calendar-day em, html[data-theme="dark"] .rc-record-
   justify-content: center;
   box-sizing: border-box;
   padding: 0;
-  border: 2px solid var(--surface);
+  border: 0;
   border-radius: 50%;
   background: #df4148;
   color: #fff;
+  font-family: inherit;
   font-size: 9px;
   font-weight: 850;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  box-shadow: 0 2px 5px rgba(120, 20, 25, .24);
+  line-height: 20px;
+  text-align: center;
+  font-variant-numeric: lining-nums tabular-nums;
+  font-feature-settings: "tnum" 1, "lnum" 1;
+  transform: translateY(-.35px);
+  box-shadow: 0 1.5px 4px rgba(120, 20, 25, .27);
   pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -888,13 +892,15 @@ html[data-theme="dark"] .rc-calendar-day em, html[data-theme="dark"] .rc-record-
     top: -4px;
     right: -4px;
     font-size: 8px;
+    line-height: 19px;
+    transform: translateY(-.25px);
   }
 }
 .rc-calendar-indicator .rc-move-glyph {
   width: 14px;
-  height: 11px;
+  height: 8px;
 }
 .rc-calendar-legend .rc-move-glyph {
   width: 15px;
-  height: 12px;
+  height: 9px;
 }
