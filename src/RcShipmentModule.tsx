@@ -374,6 +374,23 @@ const normalizePhoneKey = (value: string) => { const digits = value.replace(/\D/
 const normalizeDriverKey = (value: string) => value.trim().replace(/\s+/g, ' ').toLocaleLowerCase('ru-RU')
 const moneylessTotal = (row: ShipmentRow) => (Number(row.kdkz) || 0) + (Number(row.im_stock) || 0)
 const fullTotal = (row: ShipmentRow) => moneylessTotal(row) + (Number(row.kdk) || 0) + (Number(row.auto_fill_move) || 0)
+
+function MoveTripGlyph({ size = 14 }: { size?: number }) {
+  return <svg
+    className="rc-move-glyph"
+    width={size}
+    height={Math.round(size * 0.78)}
+    viewBox="0 0 18 14"
+    fill="none"
+    aria-hidden="true"
+    focusable="false"
+  >
+    <circle cx="2.6" cy="10.1" r="2" fill="currentColor"/>
+    <path d="M5 9.6C6.1 4.1 10.8 2.6 13.7 7.5" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round"/>
+    <path d="M11.5 6.4L13.9 8.4L14.8 5.5" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round"/>
+    <circle cx="15.2" cy="10.1" r="2" stroke="currentColor" strokeWidth="1.45"/>
+  </svg>
+}
 const hasFilledValue = (value: string | number | null | undefined) =>
   typeof value === 'string' ? value.trim().length > 0 : value !== null && value !== undefined
 const hasNumericValue = (value: number | null | undefined) =>
@@ -1022,7 +1039,8 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
           const movedTrips = rows.filter((row) => row.moved_from_date || row.moved_to_date).length
           const isSelected = date === selectedDate
           return <button type="button" key={date} className={`rc-calendar-day ${!isCurrentMonth ? 'outside' : ''} ${isSelected ? 'selected' : ''} ${date === todayMsk() ? 'today' : ''}`} onClick={() => { if (date === selectedDate || !confirmDiscardDraft()) return; if (!isCurrentMonth) setMonth(new Date(day.getFullYear(), day.getMonth(), 1)); setSelectedDate(date); setSelectedShipmentId(null); setShowExtraForm(false) }}>
-            <span className="rc-calendar-day-top"><span className="rc-calendar-day-number">{day.getDate()}</span>{rows.length > 0 && <span className="rc-calendar-day-count" title={`${rows.length} рейсов`}>{rows.length}</span>}</span>
+            <span className="rc-calendar-day-top"><span className="rc-calendar-day-number">{day.getDate()}</span></span>
+            {rows.length > 0 && <span className="rc-calendar-day-count" title={`${rows.length} машин`} aria-label={`${rows.length} машин`}>{rows.length}</span>}
             {rows.length > 0 && <span className="rc-calendar-indicators" aria-label={`Рейсов: ${rows.length}`}>
               {outbound > 0 && <span className="rc-calendar-indicator rc-indicator-outbound" title={`Отгрузка РЦ: ${outbound}`}><Truck size={10}/><b>{outbound}</b></span>}
               {extras > 0 && <span className="rc-calendar-indicator rc-indicator-extra" title={`Дополнительные рейсы: ${extras}`}><Plus size={10}/><b>{extras}</b></span>}
@@ -1030,7 +1048,7 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
               {refrigerated > 0 && <span className="rc-calendar-indicator rc-indicator-refrigerated" title={`Рефрижератор: ${refrigerated}`}><Snowflake size={10}/><b>{refrigerated}</b></span>}
               {doubleTrips > 0 && <span className="rc-calendar-indicator rc-indicator-double" title={`Сдвоенные маршруты: ${doubleTrips}`}><Route size={10}/><b>{doubleTrips}</b></span>}
               {returnTrips > 0 && <span className="rc-calendar-indicator rc-indicator-return" title={`Возвратные машины: ${returnTrips}`}><Undo2 size={10}/><b>{returnTrips}</b></span>}
-              {movedTrips > 0 && <span className="rc-calendar-indicator rc-indicator-moved" title={`Перенесённые рейсы: ${movedTrips}`}><CalendarClock size={10}/><b>{movedTrips}</b></span>}
+              {movedTrips > 0 && <span className="rc-calendar-indicator rc-indicator-moved" title={`Перенесённые рейсы: ${movedTrips}`}><MoveTripGlyph size={14}/><b>{movedTrips}</b></span>}
             </span>}
           </button>
         })}</div>
@@ -1041,7 +1059,7 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
           <span className="rc-indicator-refrigerated"><Snowflake size={11}/> Рефрижератор</span>
           <span className="rc-indicator-double"><Route size={11}/> Сдвоенный маршрут</span>
           <span className="rc-indicator-return"><Undo2 size={11}/> Возвратная машина</span>
-          <span className="rc-indicator-moved"><CalendarClock size={11}/> Перенесённый рейс</span>
+          <span className="rc-indicator-moved"><MoveTripGlyph size={15}/> Перенесённый рейс</span>
         </div>
       </section>
 
@@ -1067,18 +1085,16 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
               <span className="rc-record-main">
                 <strong>{unit?.name || 'Бизнес-единица'}{secondUnit && <> <span className="rc-record-destination-arrow">→</span> {secondUnit.name}</>}</strong>
                 <small>{row.is_return_trip
-                  ? `${row.trip_number ? `Рейс ${row.trip_number} · ` : ''}Заявка №${row.return_request_no ?? '—'} · вывоз ${row.return_transport_date ? dateShort(row.return_transport_date) : '—'}`
+                  ? <>{`${row.trip_number ? `Рейс ${row.trip_number} · ` : ''}Заявка №${row.return_request_no ?? '—'} · вывоз ${row.return_transport_date ? dateShort(row.return_transport_date) : '—'}`} {row.moved_to_date && <span className="rc-record-moved-label">· Перенесён на {dateShort(row.moved_to_date)}</span>} {row.moved_from_date && <span className="rc-record-moved-label">· Перенесён с {dateShort(row.moved_from_date)}</span>}</>
                   : row.is_not_redeemed && !row.moved_to_date
                     ? 'Машину не ожидаем'
-                    : `${row.trip_number ? `Рейс ${row.trip_number}` : 'Номер рейса не указан'}${row.plan_time ? ` · ${row.plan_time}` : ''}${row.is_not_redeemed ? ' · машину не ожидаем' : ''}`}</small>
-                {row.moved_to_date && <small className="rc-record-moved-label">Перенесён на {dateShort(row.moved_to_date)}</small>}
-                {row.moved_from_date && <small className="rc-record-moved-label">Перенесён с {dateShort(row.moved_from_date)}</small>}
+                    : <>{row.trip_number ? `Рейс ${row.trip_number}` : 'Номер рейса не указан'}{row.moved_to_date && <span className="rc-record-moved-label"> · Перенесён на {dateShort(row.moved_to_date)}</span>}{row.moved_from_date && <span className="rc-record-moved-label"> · Перенесён с {dateShort(row.moved_from_date)}</span>}{row.plan_time ? ` · ${row.plan_time}` : ''}{row.is_not_redeemed ? ' · машину не ожидаем' : ''}</>}</small>
               </span>
               <span className="rc-record-flags" aria-label="Признаки рейса">
                 {row.is_refrigerated && <span className="rc-record-flag flag-refrigerated" title="Рефрижератор" aria-label="Рефрижератор"><Snowflake size={14}/></span>}
                 {row.is_double_trip && <span className="rc-record-flag flag-double" title="Сдвоенный маршрут" aria-label="Сдвоенный маршрут"><Route size={14}/></span>}
                 {row.is_not_redeemed && <span className="rc-record-flag flag-not-redeemed" title="Рейс не выкуплен" aria-label="Рейс не выкуплен"><Ban size={14}/></span>}
-                {(row.moved_to_date || row.moved_from_date) && <span className="rc-record-flag flag-moved" title={row.moved_to_date ? `Перенесён на ${dateLong(row.moved_to_date)}` : `Перенесён с ${dateLong(row.moved_from_date || '')}`} aria-label="Перенесённый рейс"><CalendarClock size={14}/></span>}
+                {(row.moved_to_date || row.moved_from_date) && <span className="rc-record-flag flag-moved" title={row.moved_to_date ? `Перенесён на ${dateLong(row.moved_to_date)}` : `Перенесён с ${dateLong(row.moved_from_date || '')}`} aria-label="Перенесённый рейс"><MoveTripGlyph size={17}/></span>}
                 <span className={`rc-record-kind kind-${shipmentKind}`} title={shipmentKindLabel} aria-label={shipmentKindLabel}>
                   {row.is_return_trip ? <Undo2 size={15}/> : row.is_extra ? <Plus size={15}/> : <Truck size={15}/>}
                 </span>

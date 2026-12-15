@@ -816,3 +816,85 @@ html[data-theme="dark"] .rc-calendar-day em, html[data-theme="dark"] .rc-record-
   .rc-field input,
   .rc-field select { font-size: 10px; }
 }
+
+
+/* PATCH-45: compact move labels, animated transfer glyph and overlapping day-count badge. */
+.rc-record-main small .rc-record-moved-label {
+  display: inline;
+  white-space: nowrap;
+  color: #0f8f8b !important;
+  font-weight: 750;
+}
+.rc-move-glyph {
+  display: block;
+  flex: 0 0 auto;
+  color: #0f9f9a;
+  transform-origin: center;
+  animation: rc-move-glyph-pulse 2s ease-in-out infinite;
+}
+@keyframes rc-move-glyph-pulse {
+  0%, 100% {
+    color: #9099a5;
+    opacity: .55;
+    filter: none;
+  }
+  50% {
+    color: #0f9f9a;
+    opacity: 1;
+    filter: drop-shadow(0 0 2px color-mix(in srgb, #0f9f9a 55%, transparent));
+  }
+}
+.rc-calendar-day {
+  position: relative;
+  overflow: visible;
+}
+.rc-calendar-day-count {
+  position: absolute;
+  z-index: 5;
+  top: -5px;
+  right: -5px;
+  width: 20px;
+  min-width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 0;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: #df4148;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 850;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 2px 5px rgba(120, 20, 25, .24);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rc-move-glyph {
+    animation: none;
+    color: #0f9f9a;
+    opacity: 1;
+  }
+}
+
+@media (max-width: 620px) {
+  .rc-calendar-day-count {
+    width: 19px;
+    min-width: 19px;
+    height: 19px;
+    top: -4px;
+    right: -4px;
+    font-size: 8px;
+  }
+}
+.rc-calendar-indicator .rc-move-glyph {
+  width: 14px;
+  height: 11px;
+}
+.rc-calendar-legend .rc-move-glyph {
+  width: 15px;
+  height: 12px;
+}
