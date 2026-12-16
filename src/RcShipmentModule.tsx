@@ -1404,12 +1404,56 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
               }}
             >
               <span className="rc-record-progress" title={completionLabel} aria-label={completionLabel}/>
-              <div className="rc-record-cell rc-record-place">
-                <span className="rc-record-cell-label">Бизнес-единица</span>
+              <div
+                className="rc-record-cell rc-record-place"
+                style={{
+                  display: 'grid',
+                  gridTemplateRows: '9px minmax(0, 1fr)',
+                  alignContent: 'stretch',
+                  alignItems: 'stretch',
+                  justifyItems: 'stretch',
+                  textAlign: 'left',
+                }}
+              >
+                <span
+                  className="rc-record-cell-label"
+                  style={{
+                    display: 'block',
+                    gridRow: 1,
+                    alignSelf: 'start',
+                    justifySelf: 'stretch',
+                    width: '100%',
+                    height: 9,
+                    lineHeight: '9px',
+                    textAlign: 'left',
+                  }}
+                >Бизнес-единица</span>
                 <div
                   role="button"
                   tabIndex={0}
                   className="rc-record-place-content"
+                  style={{
+                    gridRow: 2,
+                    justifySelf: 'stretch',
+                    alignSelf: 'stretch',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'flex-start',
+                    justifyContent: 'center',
+                    gap: 3,
+                    width: '100%',
+                    minWidth: 0,
+                    maxWidth: '100%',
+                    minHeight: 0,
+                    margin: 0,
+                    padding: 0,
+                    border: 0,
+                    background: 'transparent',
+                    color: 'var(--text)',
+                    font: 'inherit',
+                    textAlign: 'left',
+                    cursor: 'pointer',
+                  }}
                   onClick={(event) => { event.stopPropagation(); selectShipment(row.id) }}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' || event.key === ' ') {
@@ -1421,10 +1465,29 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
                   aria-label={`Открыть карточку рейса: ${unit?.name || 'Бизнес-единица'}`}
                   title="Открыть карточку рейса"
                 >
-                  <strong>{unit?.name || 'Бизнес-единица'}</strong>
-                  {secondUnit && <small><Route size={11}/> {secondUnit.name}</small>}
-                  {row.is_return_trip && <small>Заявка №{row.return_request_no ?? '—'} · вывоз {row.return_transport_date ? dateShort(row.return_transport_date) : '—'}</small>}
-                  {row.plan_time && <small>План: {row.plan_time}</small>}
+                  <strong style={{
+                    display: 'block', alignSelf: 'flex-start', width: '100%', minWidth: 0, maxWidth: '100%',
+                    margin: 0, overflow: 'hidden', color: 'var(--text)', fontSize: 11, fontWeight: 850,
+                    lineHeight: 1.2, textAlign: 'left', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                  }}>{unit?.name || 'Бизнес-единица'}</strong>
+                  {secondUnit && <small style={{
+                    display: 'flex', alignSelf: 'flex-start', alignItems: 'center', justifyContent: 'flex-start',
+                    gap: 3, width: '100%', minWidth: 0, maxWidth: '100%', margin: 0, overflow: 'hidden',
+                    color: 'var(--muted)', fontSize: 8, lineHeight: 1.2, textAlign: 'left',
+                    textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                  }}><Route size={11}/> {secondUnit.name}</small>}
+                  {row.is_return_trip && <small style={{
+                    display: 'flex', alignSelf: 'flex-start', alignItems: 'center', justifyContent: 'flex-start',
+                    gap: 3, width: '100%', minWidth: 0, maxWidth: '100%', margin: 0, overflow: 'hidden',
+                    color: 'var(--muted)', fontSize: 8, lineHeight: 1.2, textAlign: 'left',
+                    textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                  }}>Заявка №{row.return_request_no ?? '—'} · вывоз {row.return_transport_date ? dateShort(row.return_transport_date) : '—'}</small>}
+                  {row.plan_time && <small style={{
+                    display: 'flex', alignSelf: 'flex-start', alignItems: 'center', justifyContent: 'flex-start',
+                    gap: 3, width: '100%', minWidth: 0, maxWidth: '100%', margin: 0, overflow: 'hidden',
+                    color: 'var(--muted)', fontSize: 8, lineHeight: 1.2, textAlign: 'left',
+                    textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                  }}>План: {row.plan_time}</small>}
                 </div>
               </div>
               <div className="rc-record-cell rc-record-trip">
