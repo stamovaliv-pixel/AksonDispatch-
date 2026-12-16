@@ -1329,75 +1329,88 @@ html[data-theme="dark"] .rc-record-drag-handle:hover:not(:disabled) {
   min-width: 0;
 }
 
-/* The original PATCH-46 BE layout: label, then one left-aligned content button.
-   Subtitle items are direct children again, not a nested centered grid/flex wrapper. */
+/* PATCH-54: BE content is a non-button container to avoid inherited button alignment.
+   The parent row remains clickable; this block also supports keyboard activation. */
 .rc-record-place {
-  display: grid;
-  align-content: stretch;
-  align-items: stretch;
-  text-align: left;
-}
-.rc-record-place > .rc-record-cell-label {
-  justify-self: stretch;
+  display: grid !important;
+  grid-template-rows: 9px minmax(0, 1fr) !important;
+  align-content: stretch !important;
+  align-items: stretch !important;
+  justify-items: stretch !important;
   text-align: left !important;
 }
-.rc-record-place > .rc-record-place-button {
-  grid-row: 2;
-  justify-self: stretch;
+.rc-record-place > .rc-record-cell-label {
+  grid-row: 1 !important;
+  display: block !important;
+  width: 100% !important;
+  justify-self: stretch !important;
+  align-self: start !important;
+  text-align: left !important;
+}
+.rc-record-place > .rc-record-place-content {
+  grid-row: 2 !important;
+  justify-self: stretch !important;
   align-self: stretch !important;
-  width: 100%;
-  min-width: 0;
-  min-height: 0;
   display: flex !important;
-  flex-direction: column;
+  flex-direction: column !important;
   align-items: flex-start !important;
-  justify-content: center;
-  gap: 3px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
+  justify-content: center !important;
+  gap: 3px !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--text) !important;
+  font: inherit !important;
   text-align: left !important;
   cursor: pointer;
 }
-.rc-record-place > .rc-record-place-button > strong {
-  display: block;
-  align-self: flex-start;
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  color: var(--text);
-  font-size: 11px;
-  font-weight: 850;
-  line-height: 1.2;
+.rc-record-place-content > strong {
+  display: block !important;
+  align-self: flex-start !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  margin: 0 !important;
+  color: var(--text) !important;
+  font-size: 11px !important;
+  font-weight: 850 !important;
+  line-height: 1.2 !important;
   text-align: left !important;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.rc-record-place > .rc-record-place-button > small {
-  align-self: flex-start;
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 3px;
-  margin: 0;
   overflow: hidden;
-  color: var(--muted);
-  font-size: 8px;
-  line-height: 1.2;
+}
+.rc-record-place-content > small {
+  display: flex !important;
+  align-self: flex-start !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 3px !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  margin: 0 !important;
+  color: var(--muted) !important;
+  font-size: 8px !important;
+  line-height: 1.2 !important;
   text-align: left !important;
   text-overflow: ellipsis;
   white-space: nowrap;
+  overflow: hidden;
 }
-.rc-record-place > .rc-record-place-button > small svg { flex: 0 0 auto; }
-.rc-record-place > .rc-record-place-button:hover > strong { color: var(--blue); }
+.rc-record-place-content > small svg { flex: 0 0 auto; }
+.rc-record-place-content:hover > strong,
+.rc-record-place-content:focus-visible > strong { color: var(--blue) !important; }
+.rc-record-place-content:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--blue) 45%, transparent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
 
 /* Keep the rest of the row typography from PATCH-48. */
 .rc-record-trip-value > strong { font-weight: 500; }

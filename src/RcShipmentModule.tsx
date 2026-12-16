@@ -1406,12 +1406,26 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
               <span className="rc-record-progress" title={completionLabel} aria-label={completionLabel}/>
               <div className="rc-record-cell rc-record-place">
                 <span className="rc-record-cell-label">Бизнес-единица</span>
-                <button type="button" className="rc-record-place-button" onClick={() => selectShipment(row.id)} title="Открыть карточку рейса">
+                <div
+                  role="button"
+                  tabIndex={0}
+                  className="rc-record-place-content"
+                  onClick={(event) => { event.stopPropagation(); selectShipment(row.id) }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault()
+                      event.stopPropagation()
+                      selectShipment(row.id)
+                    }
+                  }}
+                  aria-label={`Открыть карточку рейса: ${unit?.name || 'Бизнес-единица'}`}
+                  title="Открыть карточку рейса"
+                >
                   <strong>{unit?.name || 'Бизнес-единица'}</strong>
                   {secondUnit && <small><Route size={11}/> {secondUnit.name}</small>}
                   {row.is_return_trip && <small>Заявка №{row.return_request_no ?? '—'} · вывоз {row.return_transport_date ? dateShort(row.return_transport_date) : '—'}</small>}
                   {row.plan_time && <small>План: {row.plan_time}</small>}
-                </button>
+                </div>
               </div>
               <div className="rc-record-cell rc-record-trip">
                 <span className="rc-record-cell-label">Номер рейса</span>
