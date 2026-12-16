@@ -1302,10 +1302,14 @@ html[data-theme="dark"] .rc-record-drag-handle:hover:not(:disabled) {
 }
 
 
-/* PATCH-48: aligned card captions, lighter typography and left-side status strip. */
+/* PATCH-53: restore the proven PATCH-46 BE field structure and visual treatment.
+   Keep PATCH-47/48 drag-and-drop behavior and PATCH-49 separate ordering intact. */
 .rc-shipment-record {
-  padding-left: 15px;
+  padding-left: 10px; /* PATCH-46 content inset; the indicator is now on the right. */
+  padding-right: 12px;
 }
+
+/* Preserve the aligned caption row used by the daily shipment dashboard. */
 .rc-record-cell {
   display: grid;
   grid-template-rows: 9px minmax(0, 1fr);
@@ -1324,7 +1328,78 @@ html[data-theme="dark"] .rc-record-drag-handle:hover:not(:disabled) {
   align-self: center;
   min-width: 0;
 }
-/* The business-unit name is the sole bold data value in the daily list. */
+
+/* The original PATCH-46 BE layout: label, then one left-aligned content button.
+   Subtitle items are direct children again, not a nested centered grid/flex wrapper. */
+.rc-record-place {
+  display: grid;
+  align-content: stretch;
+  align-items: stretch;
+  text-align: left;
+}
+.rc-record-place > .rc-record-cell-label {
+  justify-self: stretch;
+  text-align: left !important;
+}
+.rc-record-place > .rc-record-place-button {
+  grid-row: 2;
+  justify-self: stretch;
+  align-self: stretch !important;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex !important;
+  flex-direction: column;
+  align-items: flex-start !important;
+  justify-content: center;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left !important;
+  cursor: pointer;
+}
+.rc-record-place > .rc-record-place-button > strong {
+  display: block;
+  align-self: flex-start;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 850;
+  line-height: 1.2;
+  text-align: left !important;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rc-record-place > .rc-record-place-button > small {
+  align-self: flex-start;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 3px;
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 8px;
+  line-height: 1.2;
+  text-align: left !important;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rc-record-place > .rc-record-place-button > small svg { flex: 0 0 auto; }
+.rc-record-place > .rc-record-place-button:hover > strong { color: var(--blue); }
+
+/* Keep the rest of the row typography from PATCH-48. */
 .rc-record-trip-value > strong { font-weight: 500; }
 .rc-record-trip-value > strong.is-empty { font-weight: 400; }
 .rc-record-trip-edit > input { font-weight: 500; }
@@ -1333,24 +1408,52 @@ html[data-theme="dark"] .rc-record-drag-handle:hover:not(:disabled) {
 .rc-record-time { font-weight: 500; }
 .rc-record-total { font-weight: 500; }
 
-/* Move the dimensional status bar to the calendar-facing edge and soften it. */
-.rc-record-progress {
-  top: 0 !important;
-  right: auto !important;
-  bottom: 0 !important;
-  left: 0 !important;
-  width: 6px !important;
-  border-radius: 8px 0 0 8px !important;
-  filter: brightness(.70) saturate(.94);
-  box-shadow:
-    inset -1px 0 2px rgba(20,30,40,.20),
-    1px 0 5px color-mix(in srgb, var(--rc-progress-color) 28%, transparent) !important;
+/* Keep the PATCH-50 hover-only pencil behavior. */
+.rc-record-trip .rc-record-mini-action.is-edit {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .14s ease, border-color .14s ease, background .14s ease;
+}
+.rc-record-trip:hover .rc-record-mini-action.is-edit,
+.rc-record-trip:focus-within .rc-record-mini-action.is-edit,
+.rc-record-trip .rc-record-mini-action.is-edit:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: none), (pointer: coarse) {
+  .rc-record-trip .rc-record-mini-action.is-edit {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
-/* Pointer-based drag is reliable for mouse, pen and touch input. */
-.rc-day-records {
-  touch-action: pan-y;
+/* PATCH-46 status colors and dimensional gradient, mirrored to the right edge. */
+.rc-shipment-record.status-incomplete { --rc-progress-color: #dc6262; }
+.rc-shipment-record.status-dispatcher-complete { --rc-progress-color: #e5a13a; }
+.rc-shipment-record.status-complete { --rc-progress-color: #20a36c; }
+.rc-day-records .rc-shipment-record > .rc-record-progress {
+  position: absolute;
+  z-index: 2;
+  top: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  left: auto !important;
+  width: 5px !important;
+  min-height: 0 !important;
+  border-radius: 0 6px 6px 0 !important;
+  pointer-events: none !important;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--rc-progress-color) 52%, var(--surface)),
+    var(--rc-progress-color) 50%,
+    color-mix(in srgb, var(--rc-progress-color) 52%, var(--surface))
+  ) !important;
+  box-shadow: 0 0 8px color-mix(in srgb, var(--rc-progress-color) 42%, transparent) !important;
+  filter: none !important;
 }
+
+/* Pointer-based drag remains unchanged; only row presentation is adjusted. */
+.rc-day-records { touch-action: pan-y; }
 .rc-record-drag-handle {
   touch-action: none;
   cursor: grab;
@@ -1389,245 +1492,4 @@ html[data-theme="dark"] .rc-record-drag-handle:hover:not(:disabled) {
   }
   .rc-record-total-cell .rc-record-cell-label { grid-row: 1; grid-column: 1; }
   .rc-record-total-cell .rc-record-total { grid-row: 1; grid-column: 2; }
-}
-
-
-/* PATCH-49: restore the vivid status indicator with saturation reduced by 30%,
-   and keep all BE names aligned independently of optional subtitle lines. */
-.rc-record-progress {
-  top: 0 !important;
-  right: auto !important;
-  bottom: 0 !important;
-  left: 0 !important;
-  width: 6px !important;
-  min-height: 0 !important;
-  border-radius: 8px 0 0 8px !important;
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--rc-progress-color) 76%, #182332),
-    var(--rc-progress-color) 54%,
-    color-mix(in srgb, var(--rc-progress-color) 72%, white)
-  ) !important;
-  box-shadow:
-    inset 1px 0 0 rgba(255,255,255,.52),
-    inset -1px 0 2px rgba(20,30,40,.24),
-    0 0 9px color-mix(in srgb, var(--rc-progress-color) 48%, transparent) !important;
-  filter: saturate(.7) !important;
-}
-.rc-record-place {
-  align-content: stretch;
-  align-items: stretch;
-  padding-top: 4px;
-  padding-bottom: 4px;
-}
-.rc-record-place .rc-record-place-button {
-  grid-row: 2;
-  align-self: stretch !important;
-  justify-self: stretch;
-  justify-content: flex-start;
-  min-height: 0;
-  padding-top: 0;
-}
-.rc-record-place-button > strong {
-  flex: 0 0 auto;
-  line-height: 1.2;
-}
-.rc-record-place-button > small {
-  flex: 0 0 auto;
-  line-height: 1.2;
-}
-
-
-/* PATCH-50: stable BE title alignment, hover-only trip edit affordance,
-   and vivid dimensional status strips. */
-.rc-record-place {
-  align-content: stretch;
-  align-items: stretch;
-}
-.rc-record-place .rc-record-place-button {
-  width: 100%;
-  height: 100%;
-  min-height: 27px;
-  display: grid;
-  grid-template-rows: 14px 11px;
-  align-content: center;
-  align-items: center;
-  justify-items: stretch;
-  gap: 2px;
-  padding: 0;
-  text-align: left;
-}
-.rc-record-place-button > strong {
-  grid-row: 1;
-  align-self: center;
-  min-width: 0;
-  max-width: 100%;
-  line-height: 14px;
-}
-.rc-record-place-meta {
-  grid-row: 2;
-  width: 100%;
-  min-width: 0;
-  height: 11px;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  overflow: hidden;
-  white-space: nowrap;
-}
-.rc-record-place-meta > small {
-  min-width: 0;
-  max-width: 100%;
-  flex: 0 1 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: 8px;
-  line-height: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.rc-record-place-meta > small svg { flex: 0 0 auto; }
-
-/* Keep the edit control's space reserved so the trip number never shifts. */
-.rc-record-trip .rc-record-mini-action.is-edit {
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity .14s ease, border-color .14s ease, background .14s ease;
-}
-.rc-record-trip:hover .rc-record-mini-action.is-edit,
-.rc-record-trip:focus-within .rc-record-mini-action.is-edit {
-  opacity: 1;
-  pointer-events: auto;
-}
-.rc-record-trip .rc-record-mini-action.is-edit:focus-visible {
-  opacity: 1;
-  pointer-events: auto;
-}
-@media (hover: none), (pointer: coarse) {
-  .rc-record-trip .rc-record-mini-action.is-edit {
-    opacity: 1;
-    pointer-events: auto;
-  }
-}
-
-/* Vivid, polished three-dimensional status strip on the calendar-facing edge. */
-.rc-shipment-record.status-incomplete { --rc-progress-color: #ee4652; }
-.rc-shipment-record.status-dispatcher-complete { --rc-progress-color: #f0a12b; }
-.rc-shipment-record.status-complete { --rc-progress-color: #19b779; }
-.rc-record-progress {
-  top: 0 !important;
-  right: auto !important;
-  bottom: 0 !important;
-  left: 0 !important;
-  width: 7px !important;
-  min-height: 0 !important;
-  border-radius: 8px 0 0 8px !important;
-  background:
-    linear-gradient(90deg,
-      rgba(255,255,255,.16) 0%,
-      rgba(255,255,255,.34) 19%,
-      rgba(255,255,255,.02) 43%,
-      rgba(0,0,0,.14) 100%),
-    linear-gradient(180deg,
-      color-mix(in srgb, var(--rc-progress-color) 72%, white) 0%,
-      var(--rc-progress-color) 46%,
-      color-mix(in srgb, var(--rc-progress-color) 82%, #182332) 100%) !important;
-  box-shadow:
-    inset 1px 0 1px rgba(255,255,255,.62),
-    inset -1px 0 2px rgba(16,28,40,.28),
-    0 0 9px color-mix(in srgb, var(--rc-progress-color) 48%, transparent) !important;
-  filter: none !important;
-  pointer-events: none;
-}
-
-/* PATCH-51: align every item in the Business Unit cell to one left edge. */
-.rc-record-place .rc-record-cell-label {
-  text-align: left !important;
-}
-.rc-record-place .rc-record-place-button {
-  justify-items: stretch !important;
-  align-items: stretch !important;
-  text-align: left !important;
-}
-.rc-record-place .rc-record-place-button > strong {
-  width: 100%;
-  justify-self: stretch;
-  text-align: left !important;
-}
-.rc-record-place .rc-record-place-meta {
-  justify-content: flex-start !important;
-  text-align: left !important;
-}
-.rc-record-place .rc-record-place-meta > small {
-  text-align: left !important;
-}
-
-
-/* PATCH-52: hard left alignment for every BE field and move status strip to row end. */
-.rc-day-records .rc-shipment-record .rc-record-cell.rc-record-place {
-  align-items: stretch !important;
-  text-align: left !important;
-}
-.rc-day-records .rc-shipment-record .rc-record-cell.rc-record-place > .rc-record-cell-label {
-  display: block !important;
-  width: 100% !important;
-  text-align: left !important;
-}
-.rc-day-records .rc-shipment-record .rc-record-cell.rc-record-place > .rc-record-place-button {
-  display: flex !important;
-  flex-direction: column !important;
-  align-items: flex-start !important;
-  justify-content: center !important;
-  justify-items: start !important;
-  width: 100% !important;
-  text-align: left !important;
-}
-.rc-day-records .rc-shipment-record .rc-record-cell.rc-record-place > .rc-record-place-button > strong {
-  display: block !important;
-  align-self: stretch !important;
-  width: 100% !important;
-  margin: 0 !important;
-  text-align: left !important;
-}
-.rc-day-records .rc-shipment-record .rc-record-cell.rc-record-place .rc-record-place-meta {
-  display: flex !important;
-  align-self: stretch !important;
-  align-items: center !important;
-  justify-content: flex-start !important;
-  width: 100% !important;
-  margin: 0 !important;
-  text-align: left !important;
-}
-.rc-day-records .rc-shipment-record .rc-record-cell.rc-record-place .rc-record-place-meta > small {
-  text-align: left !important;
-}
-
-/* Status indicator is positioned at the far right edge, full row height. */
-.rc-day-records .rc-shipment-record > .rc-record-progress {
-  top: 0 !important;
-  right: 0 !important;
-  bottom: 0 !important;
-  left: auto !important;
-  width: 7px !important;
-  min-height: 0 !important;
-  border-radius: 0 9px 9px 0 !important;
-  background:
-    linear-gradient(90deg,
-      rgba(255,255,255,.16) 0%,
-      rgba(255,255,255,.34) 19%,
-      rgba(255,255,255,.02) 43%,
-      rgba(0,0,0,.14) 100%),
-    linear-gradient(180deg,
-      color-mix(in srgb, var(--rc-progress-color) 72%, white) 0%,
-      var(--rc-progress-color) 46%,
-      color-mix(in srgb, var(--rc-progress-color) 82%, #182332) 100%) !important;
-  box-shadow:
-    inset 1px 0 1px rgba(255,255,255,.62),
-    inset -1px 0 2px rgba(16,28,40,.28),
-    0 0 9px color-mix(in srgb, var(--rc-progress-color) 48%, transparent) !important;
-  filter: none !important;
-  pointer-events: none !important;
 }

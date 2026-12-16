@@ -1404,21 +1404,13 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
               }}
             >
               <span className="rc-record-progress" title={completionLabel} aria-label={completionLabel}/>
-              <div className="rc-record-cell rc-record-place" style={{ alignItems: 'stretch', textAlign: 'left' }}>
-                <span className="rc-record-cell-label" style={{ width: '100%', textAlign: 'left' }}>Бизнес-единица</span>
-                <button
-                  type="button"
-                  className="rc-record-place-button"
-                  onClick={() => selectShipment(row.id)}
-                  title="Открыть карточку рейса"
-                  style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'center', width: '100%', textAlign: 'left' }}
-                >
-                  <strong style={{ display: 'block', alignSelf: 'stretch', width: '100%', textAlign: 'left' }}>{unit?.name || 'Бизнес-единица'}</strong>
-                  <span className="rc-record-place-meta" style={{ display: 'flex', alignSelf: 'stretch', justifyContent: 'flex-start', width: '100%', textAlign: 'left' }}>
-                    {secondUnit && <small style={{ textAlign: 'left' }}><Route size={11}/> {secondUnit.name}</small>}
-                    {row.is_return_trip && <small style={{ textAlign: 'left' }}>Заявка №{row.return_request_no ?? '—'} · вывоз {row.return_transport_date ? dateShort(row.return_transport_date) : '—'}</small>}
-                    {row.plan_time && <small style={{ textAlign: 'left' }}>План: {row.plan_time}</small>}
-                  </span>
+              <div className="rc-record-cell rc-record-place">
+                <span className="rc-record-cell-label">Бизнес-единица</span>
+                <button type="button" className="rc-record-place-button" onClick={() => selectShipment(row.id)} title="Открыть карточку рейса">
+                  <strong>{unit?.name || 'Бизнес-единица'}</strong>
+                  {secondUnit && <small><Route size={11}/> {secondUnit.name}</small>}
+                  {row.is_return_trip && <small>Заявка №{row.return_request_no ?? '—'} · вывоз {row.return_transport_date ? dateShort(row.return_transport_date) : '—'}</small>}
+                  {row.plan_time && <small>План: {row.plan_time}</small>}
                 </button>
               </div>
               <div className="rc-record-cell rc-record-trip">
