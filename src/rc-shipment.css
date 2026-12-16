@@ -1190,3 +1190,113 @@ html[data-theme="dark"] .rc-record-trip-edit > input { background: #101a25; }
   cursor: pointer;
 }
 .rc-record-trip-add:hover { border-style: solid; background: color-mix(in srgb, var(--blue) 11%, var(--surface)); }
+
+
+/* PATCH-47: neutral shipment rows, dimensional right-side status indicator and drag handle. */
+.rc-shipment-record,
+.rc-shipment-record:hover,
+.rc-shipment-record.active {
+  background: transparent !important;
+}
+.rc-shipment-record {
+  padding-right: 12px;
+  transition:
+    border-color .16s ease,
+    box-shadow .16s ease,
+    transform 260ms cubic-bezier(.2,.8,.2,1),
+    opacity .16s ease;
+}
+.rc-record-progress {
+  top: 4px !important;
+  right: 0 !important;
+  bottom: 4px !important;
+  left: auto !important;
+  width: 7px !important;
+  min-height: 0 !important;
+  border-radius: 0 6px 6px 0 !important;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--rc-progress-color) 76%, #182332),
+    var(--rc-progress-color) 54%,
+    color-mix(in srgb, var(--rc-progress-color) 72%, white)
+  ) !important;
+  box-shadow:
+    inset 1px 0 0 rgba(255,255,255,.52),
+    inset -1px 0 2px rgba(20,30,40,.24),
+    0 0 9px color-mix(in srgb, var(--rc-progress-color) 48%, transparent) !important;
+  filter: saturate(1.12);
+  pointer-events: none;
+}
+.rc-shipment-record.status-incomplete { --rc-progress-color: #df454b; }
+.rc-shipment-record.status-dispatcher-complete { --rc-progress-color: #e99a25; }
+.rc-shipment-record.status-complete { --rc-progress-color: #18a66a; }
+.rc-record-reorder {
+  min-width: 32px;
+  min-height: 42px;
+  padding-right: 2px;
+}
+.rc-record-drag-handle {
+  width: 29px;
+  height: 38px;
+  min-width: 29px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted-2);
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  transition:
+    color .16s ease,
+    background .16s ease,
+    border-color .16s ease,
+    transform .16s ease,
+    box-shadow .16s ease;
+}
+.rc-record-drag-handle:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--blue) 25%, var(--border));
+  background: color-mix(in srgb, var(--blue) 7%, var(--surface));
+  color: var(--blue);
+  cursor: grab;
+}
+.rc-record-drag-handle:active:not(:disabled),
+.rc-record-drag-handle.is-active {
+  background: color-mix(in srgb, var(--blue) 12%, var(--surface));
+  color: var(--blue);
+  cursor: grabbing;
+  transform: scale(.96);
+  box-shadow: inset 0 1px 2px rgba(20,40,60,.08);
+}
+.rc-record-drag-handle:disabled { opacity: .35; cursor: not-allowed; }
+.rc-shipment-record.is-dragging {
+  opacity: .48;
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--blue) 42%, var(--border));
+}
+.rc-shipment-record.is-drop-target {
+  border-color: color-mix(in srgb, var(--blue) 58%, var(--border));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 13%, transparent), 0 3px 12px rgba(35,105,160,.08);
+}
+.rc-shipment-record.is-drop-target::after {
+  content: '';
+  position: absolute;
+  z-index: 3;
+  left: 10px;
+  right: 13px;
+  bottom: -4px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, var(--blue), transparent);
+  pointer-events: none;
+}
+html[data-theme="dark"] .rc-record-drag-handle:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--blue) 13%, var(--surface));
+}
+@media (max-width: 850px) {
+  .rc-record-reorder { min-width: 30px; }
+  .rc-record-drag-handle { width: 27px; min-width: 27px; }
+}

@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle, Ban, CalendarClock, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight,
   ClipboardList, Clock3, Copy, Download, FileClock, Plus, Printer, RefreshCw, Route, Save, Settings2,
-  ShieldCheck, Snowflake, Truck, Undo2, Users, Warehouse, X, ChevronDown, ChevronUp, Pencil, ListOrdered
+  ShieldCheck, Snowflake, Truck, Undo2, Users, Warehouse, X, MoreVertical, Pencil, ListOrdered
 } from 'lucide-react'
 import { supabase } from './lib/supabase'
 
@@ -455,6 +455,10 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
   const [tripNumberValue, setTripNumberValue] = useState('')
   const [tripNumberSaving, setTripNumberSaving] = useState(false)
   const [reorderingRows, setReorderingRows] = useState(false)
+  const [draggedShipmentId, setDraggedShipmentId] = useState<string | null>(null)
+  const [dragOverShipmentId, setDragOverShipmentId] = useState<string | null>(null)
+  const dayRecordsRef = useRef<HTMLDivElement | null>(null)
+  const previousRowPositionsRef = useRef<Map<string, number>>(new Map())
   const preserveDraftOnRowRefresh = useRef(false)
   const [extraUnitId, setExtraUnitId] = useState('')
   const [extraPlanTime, setExtraPlanTime] = useState('')
@@ -551,6 +555,43 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
   }), [shipments, selectedDate, units])
   const selectedOperationalRows = useMemo(() => selectedRows.filter((row) => !row.moved_to_date && row.return_source_active !== false), [selectedRows])
   const selectedRow = useMemo(() => selectedRows.find((row) => row.id === selectedShipmentId) || null, [selectedRows, selectedShipmentId])
+
+  // Animate list reordering with a FLIP transition after the server confirms the new order.
+  useLayoutEffect(() => {
+    const root = dayRecordsRef.current
+    if (!root) return
+    const nodes = Array.from(root.querySelectorAll<HTMLElement>('[data-shipment-id]'))
+    const nextPositions = new Map<string, number>()
+    nodes.forEach((node) => {
+      const id = node.dataset.shipmentId
+      if (!id) return
+      const top = node.getBoundingClientRect().top
+      const previousTop = previousRowPositionsRef.current.get(id)
+      if (previousTop !== undefined && Math.abs(previousTop - top) > 1) {
+        node.style.transition = 'none'
+        node.style.transform = `translateY(${previousTop - top}px)`
+        node.style.zIndex = '2'
+        node.style.willChange = 'transform'
+        void node.offsetHeight
+        const finishAnimation = (event: TransitionEvent) => {
+          if (event.propertyName !== 'transform') return
+          node.style.transition = ''
+          node.style.transform = ''
+          node.style.zIndex = ''
+          node.style.willChange = ''
+          node.removeEventListener('transitionend', finishAnimation)
+        }
+        node.addEventListener('transitionend', finishAnimation)
+        requestAnimationFrame(() => {
+          if (!node.isConnected) return
+          node.style.transition = 'transform 260ms cubic-bezier(.2,.8,.2,1)'
+          node.style.transform = 'translateY(0)'
+        })
+      }
+      nextPositions.set(id, top)
+    })
+    previousRowPositionsRef.current = nextPositions
+  }, [selectedRows])
   const canEditShiftData = dispatcherFields || shiftFields
   const movedArchive = Boolean(draft?.moved_to_date)
   const dirtyFields = [
@@ -762,13 +803,16 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
       setTripNumberSaving(false)
     }
   }
-  async function moveShipmentInDay(rowId: string, direction: -1 | 1) {
+  async function moveShipmentToPosition(rowId: string, targetRowId: string, insertAfter: boolean) {
     if (!supabase || !dispatcherFields || reorderingRows || !confirmDiscardDraft()) return
     const currentOrder = [...selectedOperationalRows]
-    const index = currentOrder.findIndex((row) => row.id === rowId)
-    const nextIndex = index + direction
-    if (index < 0 || nextIndex < 0 || nextIndex >= currentOrder.length) return
-    ;[currentOrder[index], currentOrder[nextIndex]] = [currentOrder[nextIndex], currentOrder[index]]
+    const fromIndex = currentOrder.findIndex((row) => row.id === rowId)
+    const targetIndex = currentOrder.findIndex((row) => row.id === targetRowId)
+    if (fromIndex < 0 || targetIndex < 0 || fromIndex === targetIndex) return
+    const [movingRow] = currentOrder.splice(fromIndex, 1)
+    const adjustedTargetIndex = currentOrder.findIndex((row) => row.id === targetRowId)
+    if (adjustedTargetIndex < 0) return
+    currentOrder.splice(adjustedTargetIndex + (insertAfter ? 1 : 0), 0, movingRow)
     setReorderingRows(true)
     try {
       const { data, error } = await supabase.rpc('reorder_rc_shipment_day', {
@@ -783,6 +827,8 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
       onError(`Не удалось изменить порядок рейсов: ${errorMessage(error)}`)
     } finally {
       setReorderingRows(false)
+      setDraggedShipmentId(null)
+      setDragOverShipmentId(null)
     }
   }
   async function moveSelectedShipment() {
@@ -1198,8 +1244,8 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
       </section>
 
       <section className="rc-selected-day-panel">
-        <div className="rc-day-records">
-          <div className="rc-day-records-head"><div className="rc-day-records-heading"><strong>Рейсы выбранного дня</strong>{dispatcherFields && <small>Стрелки справа меняют порядок · список рядом с номером проставляет последовательность</small>}</div><span>{loading ? 'Обновление…' : `${dayRowsTotal} записей`}</span></div>
+        <div className="rc-day-records" ref={dayRecordsRef}>
+          <div className="rc-day-records-head"><div className="rc-day-records-heading"><strong>Рейсы выбранного дня</strong>{dispatcherFields && <small>Зажмите ⋮ и перетащите рейс, чтобы изменить порядок · список рядом с номером проставляет последовательность</small>}</div><span>{loading ? 'Обновление…' : `${dayRowsTotal} записей`}</span></div>
           {loading ? <div className="rc-loading"><RefreshCw size={16}/> Загружаем отгрузку…</div> : selectedRows.length ? selectedRows.map((row) => {
             const unit = units.find((item) => item.id === row.business_unit_id)
             const secondUnit = row.is_double_trip ? units.find((item) => item.id === row.second_business_unit_id) : null
@@ -1218,11 +1264,32 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
             const operational = !archived && row.return_source_active !== false
             const editableTripNumber = dispatcherFields && operational
             const editingTripNumber = editingTripId === row.id
-            const operationalIndex = selectedOperationalRows.findIndex((item) => item.id === row.id)
-            return <article key={row.id} className={`rc-shipment-record status-${completionState} ${active ? 'active' : ''} ${archived ? 'is-archived' : ''}`} onClick={(event) => {
-              // Keep the familiar row-to-card selection without intercepting inline controls.
-              if (!(event.target as HTMLElement).closest('button, input')) selectShipment(row.id)
-            }}>
+            return <article
+              key={row.id}
+              data-shipment-id={row.id}
+              className={`rc-shipment-record status-${completionState} ${active ? 'active' : ''} ${archived ? 'is-archived' : ''} ${draggedShipmentId === row.id ? 'is-dragging' : ''} ${dragOverShipmentId === row.id ? 'is-drop-target' : ''}`}
+              onDragOver={(event) => {
+                if (!dispatcherFields || !operational || !draggedShipmentId || draggedShipmentId === row.id || reorderingRows) return
+                event.preventDefault()
+                event.dataTransfer.dropEffect = 'move'
+                if (dragOverShipmentId !== row.id) setDragOverShipmentId(row.id)
+              }}
+              onDrop={(event) => {
+                if (!dispatcherFields || !operational || reorderingRows) return
+                event.preventDefault()
+                event.stopPropagation()
+                const sourceId = event.dataTransfer.getData('text/plain') || draggedShipmentId
+                const targetBounds = event.currentTarget.getBoundingClientRect()
+                const insertAfter = event.clientY > targetBounds.top + targetBounds.height / 2
+                setDraggedShipmentId(null)
+                setDragOverShipmentId(null)
+                if (sourceId && sourceId !== row.id) void moveShipmentToPosition(sourceId, row.id, insertAfter)
+              }}
+              onClick={(event) => {
+                // Keep the familiar row-to-card selection without intercepting inline controls.
+                if (!(event.target as HTMLElement).closest('button, input')) selectShipment(row.id)
+              }}
+            >
               <span className="rc-record-progress" title={completionLabel} aria-label={completionLabel}/>
               <div className="rc-record-cell rc-record-place">
                 <span className="rc-record-cell-label">Бизнес-единица</span>
@@ -1287,10 +1354,23 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
                 <strong className="rc-record-total">{fullTotal(row)}</strong>
               </div>
               <div className="rc-record-reorder" aria-label="Порядок рейса">
-                {dispatcherFields && operational && <>
-                  <button type="button" className="rc-record-mini-action" onClick={() => void moveShipmentInDay(row.id, -1)} disabled={reorderingRows || operationalIndex <= 0} title="Переместить выше" aria-label="Переместить рейс выше"><ChevronUp size={15}/></button>
-                  <button type="button" className="rc-record-mini-action" onClick={() => void moveShipmentInDay(row.id, 1)} disabled={reorderingRows || operationalIndex < 0 || operationalIndex >= selectedOperationalRows.length - 1} title="Переместить ниже" aria-label="Переместить рейс ниже"><ChevronDown size={15}/></button>
-                </>}
+                {dispatcherFields && operational && <button
+                  type="button"
+                  className={`rc-record-drag-handle ${draggedShipmentId === row.id ? 'is-active' : ''}`}
+                  draggable={!reorderingRows}
+                  disabled={reorderingRows}
+                  onDragStart={(event) => {
+                    if (reorderingRows) { event.preventDefault(); return }
+                    event.dataTransfer.effectAllowed = 'move'
+                    event.dataTransfer.setData('text/plain', row.id)
+                    setDraggedShipmentId(row.id)
+                    setDragOverShipmentId(null)
+                  }}
+                  onDragEnd={() => { setDraggedShipmentId(null); setDragOverShipmentId(null) }}
+                  onClick={(event) => event.stopPropagation()}
+                  title="Зажмите и перетащите, чтобы изменить порядок"
+                  aria-label="Перетащить рейс для изменения порядка"
+                ><MoreVertical size={19}/></button>}
               </div>
             </article>
           }) : <div className="rc-empty-state"><CalendarDays size={22}/><strong>На эту дату рейсов пока нет</strong><span>{canCreate ? 'Сформируйте план по графику или добавьте дополнительный рейс.' : 'После формирования плана здесь появятся рейсы.'}</span></div>}
