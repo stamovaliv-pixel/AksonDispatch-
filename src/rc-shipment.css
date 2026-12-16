@@ -1300,3 +1300,93 @@ html[data-theme="dark"] .rc-record-drag-handle:hover:not(:disabled) {
   .rc-record-reorder { min-width: 30px; }
   .rc-record-drag-handle { width: 27px; min-width: 27px; }
 }
+
+
+/* PATCH-48: aligned card captions, lighter typography and left-side status strip. */
+.rc-shipment-record {
+  padding-left: 15px;
+}
+.rc-record-cell {
+  display: grid;
+  grid-template-rows: 9px minmax(0, 1fr);
+  align-content: stretch;
+  align-items: start;
+  gap: 4px;
+}
+.rc-record-cell-label {
+  grid-row: 1;
+  align-self: start;
+  height: 9px;
+  line-height: 9px;
+}
+.rc-record-cell > :not(.rc-record-cell-label) {
+  grid-row: 2;
+  align-self: center;
+  min-width: 0;
+}
+/* The business-unit name is the sole bold data value in the daily list. */
+.rc-record-trip-value > strong { font-weight: 500; }
+.rc-record-trip-value > strong.is-empty { font-weight: 400; }
+.rc-record-trip-edit > input { font-weight: 500; }
+.rc-record-movement-value strong { font-weight: 500; }
+.rc-record-no-move { font-weight: 400; }
+.rc-record-time { font-weight: 500; }
+.rc-record-total { font-weight: 500; }
+
+/* Move the dimensional status bar to the calendar-facing edge and soften it. */
+.rc-record-progress {
+  top: 0 !important;
+  right: auto !important;
+  bottom: 0 !important;
+  left: 0 !important;
+  width: 6px !important;
+  border-radius: 8px 0 0 8px !important;
+  filter: brightness(.70) saturate(.94);
+  box-shadow:
+    inset -1px 0 2px rgba(20,30,40,.20),
+    1px 0 5px color-mix(in srgb, var(--rc-progress-color) 28%, transparent) !important;
+}
+
+/* Pointer-based drag is reliable for mouse, pen and touch input. */
+.rc-day-records {
+  touch-action: pan-y;
+}
+.rc-record-drag-handle {
+  touch-action: none;
+  cursor: grab;
+  -webkit-user-drag: none;
+}
+.rc-record-drag-handle:active:not(:disabled),
+.rc-record-drag-handle.is-active { cursor: grabbing; }
+.rc-shipment-record.is-dragging {
+  opacity: .62;
+  transform: scale(.992);
+  box-shadow: 0 8px 22px rgba(28,75,115,.13);
+}
+.rc-shipment-record.is-drop-target {
+  border-color: color-mix(in srgb, var(--blue) 54%, var(--border));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 10%, transparent), 0 3px 12px rgba(35,105,160,.07);
+}
+.rc-shipment-record.is-drop-target::after {
+  content: '';
+  position: absolute;
+  z-index: 4;
+  left: 12px;
+  right: 12px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, var(--blue), transparent);
+  pointer-events: none;
+}
+.rc-shipment-record.is-drop-target.is-drop-before::after { top: -1px; bottom: auto; }
+.rc-shipment-record.is-drop-target.is-drop-after::after { bottom: -1px; top: auto; }
+
+@media (max-width: 580px) {
+  .rc-record-total-cell {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 1fr;
+    align-items: center;
+  }
+  .rc-record-total-cell .rc-record-cell-label { grid-row: 1; grid-column: 1; }
+  .rc-record-total-cell .rc-record-total { grid-row: 1; grid-column: 2; }
+}
