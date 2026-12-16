@@ -1564,3 +1564,70 @@ html[data-theme="dark"] .rc-record-drag-handle:hover:not(:disabled) {
 .rc-record-place .rc-record-place-meta > small {
   text-align: left !important;
 }
+
+
+/* PATCH-52: hard left alignment for every BE field and move status strip to row end. */
+.rc-day-records .rc-shipment-record .rc-record-cell.rc-record-place {
+  align-items: stretch !important;
+  text-align: left !important;
+}
+.rc-day-records .rc-shipment-record .rc-record-cell.rc-record-place > .rc-record-cell-label {
+  display: block !important;
+  width: 100% !important;
+  text-align: left !important;
+}
+.rc-day-records .rc-shipment-record .rc-record-cell.rc-record-place > .rc-record-place-button {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  justify-content: center !important;
+  justify-items: start !important;
+  width: 100% !important;
+  text-align: left !important;
+}
+.rc-day-records .rc-shipment-record .rc-record-cell.rc-record-place > .rc-record-place-button > strong {
+  display: block !important;
+  align-self: stretch !important;
+  width: 100% !important;
+  margin: 0 !important;
+  text-align: left !important;
+}
+.rc-day-records .rc-shipment-record .rc-record-cell.rc-record-place .rc-record-place-meta {
+  display: flex !important;
+  align-self: stretch !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  width: 100% !important;
+  margin: 0 !important;
+  text-align: left !important;
+}
+.rc-day-records .rc-shipment-record .rc-record-cell.rc-record-place .rc-record-place-meta > small {
+  text-align: left !important;
+}
+
+/* Status indicator is positioned at the far right edge, full row height. */
+.rc-day-records .rc-shipment-record > .rc-record-progress {
+  top: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  left: auto !important;
+  width: 7px !important;
+  min-height: 0 !important;
+  border-radius: 0 9px 9px 0 !important;
+  background:
+    linear-gradient(90deg,
+      rgba(255,255,255,.16) 0%,
+      rgba(255,255,255,.34) 19%,
+      rgba(255,255,255,.02) 43%,
+      rgba(0,0,0,.14) 100%),
+    linear-gradient(180deg,
+      color-mix(in srgb, var(--rc-progress-color) 72%, white) 0%,
+      var(--rc-progress-color) 46%,
+      color-mix(in srgb, var(--rc-progress-color) 82%, #182332) 100%) !important;
+  box-shadow:
+    inset 1px 0 1px rgba(255,255,255,.62),
+    inset -1px 0 2px rgba(16,28,40,.28),
+    0 0 9px color-mix(in srgb, var(--rc-progress-color) 48%, transparent) !important;
+  filter: none !important;
+  pointer-events: none !important;
+}
