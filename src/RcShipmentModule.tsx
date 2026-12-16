@@ -1408,9 +1408,16 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
                 className="rc-record-cell rc-record-place"
                 style={{
                   display: 'grid',
+                  // IMPORTANT: .rc-record-cell sets justify-content:center.
+                  // Define a full-width explicit track and stretch it so the
+                  // grid itself cannot shrink-wrap and appear centered.
+                  gridTemplateColumns: 'minmax(0, 1fr)',
                   gridTemplateRows: '9px minmax(0, 1fr)',
+                  width: '100%',
+                  minWidth: 0,
                   alignContent: 'stretch',
                   alignItems: 'stretch',
+                  justifyContent: 'stretch',
                   justifyItems: 'stretch',
                   textAlign: 'left',
                 }}

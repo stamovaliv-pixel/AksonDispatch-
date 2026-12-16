@@ -1333,9 +1333,15 @@ html[data-theme="dark"] .rc-record-drag-handle:hover:not(:disabled) {
    The parent row remains clickable; this block also supports keyboard activation. */
 .rc-record-place {
   display: grid !important;
+  /* Override .rc-record-cell { justify-content:center } and prevent the
+     implicit auto column from shrink-wrapping and centering its contents. */
+  width: 100% !important;
+  min-width: 0 !important;
+  grid-template-columns: minmax(0, 1fr) !important;
   grid-template-rows: 9px minmax(0, 1fr) !important;
   align-content: stretch !important;
   align-items: stretch !important;
+  justify-content: stretch !important;
   justify-items: stretch !important;
   text-align: left !important;
 }
