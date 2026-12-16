@@ -1542,3 +1542,25 @@ html[data-theme="dark"] .rc-record-drag-handle:hover:not(:disabled) {
   filter: none !important;
   pointer-events: none;
 }
+
+/* PATCH-51: align every item in the Business Unit cell to one left edge. */
+.rc-record-place .rc-record-cell-label {
+  text-align: left !important;
+}
+.rc-record-place .rc-record-place-button {
+  justify-items: stretch !important;
+  align-items: stretch !important;
+  text-align: left !important;
+}
+.rc-record-place .rc-record-place-button > strong {
+  width: 100%;
+  justify-self: stretch;
+  text-align: left !important;
+}
+.rc-record-place .rc-record-place-meta {
+  justify-content: flex-start !important;
+  text-align: left !important;
+}
+.rc-record-place .rc-record-place-meta > small {
+  text-align: left !important;
+}
