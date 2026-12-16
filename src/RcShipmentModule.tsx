@@ -1408,9 +1408,11 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
                 <span className="rc-record-cell-label">Бизнес-единица</span>
                 <button type="button" className="rc-record-place-button" onClick={() => selectShipment(row.id)} title="Открыть карточку рейса">
                   <strong>{unit?.name || 'Бизнес-единица'}</strong>
-                  {secondUnit && <small><Route size={11}/> {secondUnit.name}</small>}
-                  {row.is_return_trip && <small>Заявка №{row.return_request_no ?? '—'} · вывоз {row.return_transport_date ? dateShort(row.return_transport_date) : '—'}</small>}
-                  {row.plan_time && <small>План: {row.plan_time}</small>}
+                  <span className="rc-record-place-meta">
+                    {secondUnit && <small><Route size={11}/> {secondUnit.name}</small>}
+                    {row.is_return_trip && <small>Заявка №{row.return_request_no ?? '—'} · вывоз {row.return_transport_date ? dateShort(row.return_transport_date) : '—'}</small>}
+                    {row.plan_time && <small>План: {row.plan_time}</small>}
+                  </span>
                 </button>
               </div>
               <div className="rc-record-cell rc-record-trip">

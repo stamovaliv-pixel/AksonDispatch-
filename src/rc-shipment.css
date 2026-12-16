@@ -1417,6 +1417,8 @@ html[data-theme="dark"] .rc-record-drag-handle:hover:not(:disabled) {
 .rc-record-place {
   align-content: stretch;
   align-items: stretch;
+  padding-top: 4px;
+  padding-bottom: 4px;
 }
 .rc-record-place .rc-record-place-button {
   grid-row: 2;
@@ -1433,4 +1435,110 @@ html[data-theme="dark"] .rc-record-drag-handle:hover:not(:disabled) {
 .rc-record-place-button > small {
   flex: 0 0 auto;
   line-height: 1.2;
+}
+
+
+/* PATCH-50: stable BE title alignment, hover-only trip edit affordance,
+   and vivid dimensional status strips. */
+.rc-record-place {
+  align-content: stretch;
+  align-items: stretch;
+}
+.rc-record-place .rc-record-place-button {
+  width: 100%;
+  height: 100%;
+  min-height: 27px;
+  display: grid;
+  grid-template-rows: 14px 11px;
+  align-content: center;
+  align-items: center;
+  justify-items: stretch;
+  gap: 2px;
+  padding: 0;
+  text-align: left;
+}
+.rc-record-place-button > strong {
+  grid-row: 1;
+  align-self: center;
+  min-width: 0;
+  max-width: 100%;
+  line-height: 14px;
+}
+.rc-record-place-meta {
+  grid-row: 2;
+  width: 100%;
+  min-width: 0;
+  height: 11px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.rc-record-place-meta > small {
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 8px;
+  line-height: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rc-record-place-meta > small svg { flex: 0 0 auto; }
+
+/* Keep the edit control's space reserved so the trip number never shifts. */
+.rc-record-trip .rc-record-mini-action.is-edit {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .14s ease, border-color .14s ease, background .14s ease;
+}
+.rc-record-trip:hover .rc-record-mini-action.is-edit,
+.rc-record-trip:focus-within .rc-record-mini-action.is-edit {
+  opacity: 1;
+  pointer-events: auto;
+}
+.rc-record-trip .rc-record-mini-action.is-edit:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: none), (pointer: coarse) {
+  .rc-record-trip .rc-record-mini-action.is-edit {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+/* Vivid, polished three-dimensional status strip on the calendar-facing edge. */
+.rc-shipment-record.status-incomplete { --rc-progress-color: #ee4652; }
+.rc-shipment-record.status-dispatcher-complete { --rc-progress-color: #f0a12b; }
+.rc-shipment-record.status-complete { --rc-progress-color: #19b779; }
+.rc-record-progress {
+  top: 0 !important;
+  right: auto !important;
+  bottom: 0 !important;
+  left: 0 !important;
+  width: 7px !important;
+  min-height: 0 !important;
+  border-radius: 8px 0 0 8px !important;
+  background:
+    linear-gradient(90deg,
+      rgba(255,255,255,.16) 0%,
+      rgba(255,255,255,.34) 19%,
+      rgba(255,255,255,.02) 43%,
+      rgba(0,0,0,.14) 100%),
+    linear-gradient(180deg,
+      color-mix(in srgb, var(--rc-progress-color) 72%, white) 0%,
+      var(--rc-progress-color) 46%,
+      color-mix(in srgb, var(--rc-progress-color) 82%, #182332) 100%) !important;
+  box-shadow:
+    inset 1px 0 1px rgba(255,255,255,.62),
+    inset -1px 0 2px rgba(16,28,40,.28),
+    0 0 9px color-mix(in srgb, var(--rc-progress-color) 48%, transparent) !important;
+  filter: none !important;
+  pointer-events: none;
 }
