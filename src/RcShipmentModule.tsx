@@ -633,13 +633,31 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
     })
     if (syncError) onError(`Не удалось синхронизировать возвратные рейсы: ${syncError.message}. Проверьте миграцию 0030_rc_return_transport_requests.sql.`)
 
-    const { data, error } = await supabase.from('rc_shipments')
-      .select('id,shipment_date,business_unit_id,is_double_trip,second_business_unit_id,driver_name,schedule_id,scheduled_sequence,display_order,is_extra,is_refrigerated,is_not_redeemed,is_return_trip,return_source_active,transport_request_id,return_request_no,return_transport_date,moved_from_shipment_id,moved_to_shipment_id,moved_from_date,moved_to_date,plan_time,trip_number,arrival_time,gate,loading_start,loading_end,departure_time,loader_id,vehicle_number,phone,kdkz,im_stock,total_kdkz_stock,kdk,auto_fill_move,total_quantity,updated_at')
-      .eq('return_source_active', true)
-      .gte('shipment_date', fromDate).lte('shipment_date', toDate)
-      .order('shipment_date', { ascending: true }).order('created_at', { ascending: true })
-    if (error) onError(`Не удалось загрузить отгрузки: ${error.message}. Убедитесь, что применены миграции 0016 и 0030.`)
-    else setShipments((data || []) as ShipmentRow[])
+    const [shipmentResult, orderResult] = await Promise.all([
+      supabase.from('rc_shipments')
+        .select('id,shipment_date,business_unit_id,is_double_trip,second_business_unit_id,driver_name,schedule_id,scheduled_sequence,is_extra,is_refrigerated,is_not_redeemed,is_return_trip,return_source_active,transport_request_id,return_request_no,return_transport_date,moved_from_shipment_id,moved_to_shipment_id,moved_from_date,moved_to_date,plan_time,trip_number,arrival_time,gate,loading_start,loading_end,departure_time,loader_id,vehicle_number,phone,kdkz,im_stock,total_kdkz_stock,kdk,auto_fill_move,total_quantity,updated_at')
+        .eq('return_source_active', true)
+        .gte('shipment_date', fromDate).lte('shipment_date', toDate)
+        .order('shipment_date', { ascending: true }).order('created_at', { ascending: true }),
+      supabase.from('rc_shipment_day_order')
+        .select('shipment_date,shipment_ids')
+        .gte('shipment_date', fromDate).lte('shipment_date', toDate)
+    ])
+    if (shipmentResult.error) {
+      onError(`Не удалось загрузить отгрузки: ${shipmentResult.error.message}. Убедитесь, что применены миграции 0016 и 0030.`)
+    } else if (orderResult.error) {
+      onError(`Не удалось загрузить порядок рейсов: ${orderResult.error.message}. Примените миграцию 0038_rc_shipment_order_storage.sql.`)
+    } else {
+      const orderByShipment = new Map<string, number>()
+      for (const dayOrder of (orderResult.data || []) as { shipment_date: string; shipment_ids: string[] }[]) {
+        dayOrder.shipment_ids.forEach((shipmentId, index) => orderByShipment.set(shipmentId, index + 1))
+      }
+      const rows = (shipmentResult.data || []).map((item: Omit<ShipmentRow, 'display_order'>) => ({
+        ...item,
+        display_order: orderByShipment.get(item.id) ?? null
+      })) as ShipmentRow[]
+      setShipments(rows)
+    }
     setLoading(false)
   }
 
@@ -807,30 +825,50 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
   }
   async function moveShipmentToPosition(rowId: string, targetRowId: string, insertAfter: boolean) {
     if (!supabase || !dispatcherFields || reorderingRows || !confirmDiscardDraft()) return
-    const currentOrder = [...selectedOperationalRows]
+
+    // Reorder only active cards for the selected date. The payload contains IDs only:
+    // trip numbers, scheduled_sequence and all shipment fields are never recalculated.
+    const currentOrder = selectedOperationalRows.filter((row) =>
+      row.return_source_active === true && !row.moved_to_date
+    )
     const fromIndex = currentOrder.findIndex((row) => row.id === rowId)
     const targetIndex = currentOrder.findIndex((row) => row.id === targetRowId)
     if (fromIndex < 0 || targetIndex < 0 || fromIndex === targetIndex) return
+
     const [movingRow] = currentOrder.splice(fromIndex, 1)
     const adjustedTargetIndex = currentOrder.findIndex((row) => row.id === targetRowId)
     if (adjustedTargetIndex < 0) return
     currentOrder.splice(adjustedTargetIndex + (insertAfter ? 1 : 0), 0, movingRow)
+
+    const orderedIds = currentOrder.map((item) => item.id)
     setReorderingRows(true)
     try {
       const { data, error } = await supabase.rpc('reorder_rc_shipment_day', {
         p_shipment_date: selectedDate,
-        p_shipment_ids: currentOrder.map((item) => item.id)
+        p_shipment_ids: orderedIds
       })
       if (error) throw new Error(error.message)
       const result = data as { status?: string; updated?: number } | null
       if (result?.status !== 'saved') throw new Error('Сервер не подтвердил изменение порядка рейсов.')
-      const savedOrder = new Map(currentOrder.map((item, index) => [item.id, index + 1]))
+
+      // Verify only the separate order table. rc_shipments is never updated by dragging.
+      const { data: persistedRow, error: verifyError } = await supabase
+        .from('rc_shipment_day_order')
+        .select('shipment_ids')
+        .eq('shipment_date', selectedDate)
+        .maybeSingle()
+      if (verifyError) throw new Error(`Порядок сохранён, но не удалось проверить результат: ${verifyError.message}`)
+
+      const persistedIds = ((persistedRow as { shipment_ids: string[] } | null)?.shipment_ids || [])
+      const orderConfirmed = persistedIds.length === orderedIds.length && orderedIds.every((id, index) => persistedIds[index] === id)
+      if (!orderConfirmed) throw new Error('База данных не подтвердила новую последовательность. Обновите список и повторите перемещение.')
+
+      const savedOrder = new Map<string, number>(orderedIds.map((id, index) => [id, index + 1] as const))
       setShipments((current) => current.map((item) => {
         const displayOrder = savedOrder.get(item.id)
         return displayOrder === undefined ? item : { ...item, display_order: displayOrder }
       }))
-      onNotice('Порядок рейсов сохранён.')
-      await loadShipments()
+      onNotice('Порядок отображения сохранён. Данные карточек и номера рейсов не изменялись.')
     } catch (error) {
       onError(`Не удалось изменить порядок рейсов: ${errorMessage(error)}`)
     } finally {
