@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle, Ban, CalendarClock, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight,
   ClipboardList, Clock3, Copy, Download, FileClock, Plus, Printer, RefreshCw, Route, Save, Settings2,
-  ShieldCheck, Snowflake, Truck, Undo2, Users, Warehouse, X
+  ShieldCheck, Snowflake, Truck, Undo2, Users, Warehouse, X, ChevronDown, ChevronUp, Pencil, ListOrdered
 } from 'lucide-react'
 import { supabase } from './lib/supabase'
 
@@ -21,6 +21,7 @@ type ShipmentRow = {
   driver_name: string | null
   schedule_id: string | null
   scheduled_sequence: number | null
+  display_order: number | null
   is_extra: boolean
   is_refrigerated: boolean
   is_not_redeemed: boolean
@@ -450,6 +451,10 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
   const [generating, setGenerating] = useState(false)
   const [selectedShipmentId, setSelectedShipmentId] = useState<string | null>(null)
   const [draft, setDraft] = useState<ShipmentRow | null>(null)
+  const [editingTripId, setEditingTripId] = useState<string | null>(null)
+  const [tripNumberValue, setTripNumberValue] = useState('')
+  const [tripNumberSaving, setTripNumberSaving] = useState(false)
+  const [reorderingRows, setReorderingRows] = useState(false)
   const preserveDraftOnRowRefresh = useRef(false)
   const [extraUnitId, setExtraUnitId] = useState('')
   const [extraPlanTime, setExtraPlanTime] = useState('')
@@ -528,12 +533,23 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
     })
   }, [monthStart.getFullYear(), monthStart.getMonth()])
   const selectedRows = useMemo(() => shipments.filter((row) => row.shipment_date === selectedDate).sort((a, b) => {
-    // Return vehicles are always grouped after all regular RC outbound shipments.
+    // Archived source cards stay together at the bottom and cannot be edited or reordered.
+    const aArchived = Boolean(a.moved_to_date)
+    const bArchived = Boolean(b.moved_to_date)
+    if (aArchived !== bArchived) return Number(aArchived) - Number(bArchived)
+    // A manually assigned display order takes precedence over the generated fallback order.
+    if (a.display_order !== null && a.display_order !== undefined && b.display_order !== null && b.display_order !== undefined && a.display_order !== b.display_order) {
+      return a.display_order - b.display_order
+    }
+    if (a.display_order !== null && a.display_order !== undefined && (b.display_order === null || b.display_order === undefined)) return -1
+    if (b.display_order !== null && b.display_order !== undefined && (a.display_order === null || a.display_order === undefined)) return 1
+    // Return vehicles are always grouped after all regular RC outbound shipments when no manual order exists.
     if (a.is_return_trip !== b.is_return_trip) return Number(a.is_return_trip) - Number(b.is_return_trip)
     const unitA = units.find((u) => u.id === a.business_unit_id)?.name || ''
     const unitB = units.find((u) => u.id === b.business_unit_id)?.name || ''
     return unitA.localeCompare(unitB, 'ru') || Number(a.is_extra) - Number(b.is_extra) || (a.trip_number || '').localeCompare(b.trip_number || '', 'ru')
   }), [shipments, selectedDate, units])
+  const selectedOperationalRows = useMemo(() => selectedRows.filter((row) => !row.moved_to_date && row.return_source_active !== false), [selectedRows])
   const selectedRow = useMemo(() => selectedRows.find((row) => row.id === selectedShipmentId) || null, [selectedRows, selectedShipmentId])
   const canEditShiftData = dispatcherFields || shiftFields
   const movedArchive = Boolean(draft?.moved_to_date)
@@ -575,7 +591,7 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
     if (syncError) onError(`Не удалось синхронизировать возвратные рейсы: ${syncError.message}. Проверьте миграцию 0030_rc_return_transport_requests.sql.`)
 
     const { data, error } = await supabase.from('rc_shipments')
-      .select('id,shipment_date,business_unit_id,is_double_trip,second_business_unit_id,driver_name,schedule_id,scheduled_sequence,is_extra,is_refrigerated,is_not_redeemed,is_return_trip,return_source_active,transport_request_id,return_request_no,return_transport_date,moved_from_shipment_id,moved_to_shipment_id,moved_from_date,moved_to_date,plan_time,trip_number,arrival_time,gate,loading_start,loading_end,departure_time,loader_id,vehicle_number,phone,kdkz,im_stock,total_kdkz_stock,kdk,auto_fill_move,total_quantity,updated_at')
+      .select('id,shipment_date,business_unit_id,is_double_trip,second_business_unit_id,driver_name,schedule_id,scheduled_sequence,display_order,is_extra,is_refrigerated,is_not_redeemed,is_return_trip,return_source_active,transport_request_id,return_request_no,return_transport_date,moved_from_shipment_id,moved_to_shipment_id,moved_from_date,moved_to_date,plan_time,trip_number,arrival_time,gate,loading_start,loading_end,departure_time,loader_id,vehicle_number,phone,kdkz,im_stock,total_kdkz_stock,kdk,auto_fill_move,total_quantity,updated_at')
       .eq('return_source_active', true)
       .gte('shipment_date', fromDate).lte('shipment_date', toDate)
       .order('shipment_date', { ascending: true }).order('created_at', { ascending: true })
@@ -634,6 +650,10 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
     if (!selectedRows.length) { setSelectedShipmentId(null); setDraft(null) }
   }, [selectedDate, selectedRows.map((row) => row.id).join('|')])
   useEffect(() => {
+    setEditingTripId(null)
+    setTripNumberValue('')
+  }, [selectedDate])
+  useEffect(() => {
     if (preserveDraftOnRowRefresh.current) {
       preserveDraftOnRowRefresh.current = false
       return
@@ -654,6 +674,116 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
   }
   function updateDraft<K extends keyof ShipmentRow>(key: K, value: ShipmentRow[K]) {
     setDraft((current) => current ? { ...current, [key]: value } : current)
+  }
+  function selectShipment(rowId: string) {
+    if (rowId !== selectedShipmentId && confirmDiscardDraft()) setSelectedShipmentId(rowId)
+  }
+  function startTripNumberEdit(row: ShipmentRow) {
+    if (!dispatcherFields || row.moved_to_date || row.return_source_active === false || tripNumberSaving || !confirmDiscardDraft()) return
+    setEditingTripId(row.id)
+    setTripNumberValue(row.trip_number || '')
+  }
+  function cancelTripNumberEdit() {
+    setEditingTripId(null)
+    setTripNumberValue('')
+  }
+  async function saveInlineTripNumber(row: ShipmentRow) {
+    if (!supabase || !dispatcherFields || row.moved_to_date || row.return_source_active === false || tripNumberSaving) return
+    if (!confirmDiscardDraft()) return
+    setTripNumberSaving(true)
+    try {
+      const { data, error } = await supabase.rpc('update_rc_shipment_trip_numbers', {
+        p_shipment_date: selectedDate,
+        p_rows: [{ id: row.id, original_trip_number: row.trip_number, trip_number: tripNumberValue.trim() || null }]
+      })
+      if (error) throw new Error(error.message)
+      const result = data as { status?: string; conflicts?: { id: string; current_trip_number: string | null }[] } | null
+      if (result?.status === 'conflict') {
+        await loadShipments()
+        onError('Номер этого рейса уже изменён другим сотрудником. Данные обновлены — проверьте номер и повторите ввод.')
+        return
+      }
+      if (result?.status !== 'saved' && result?.status !== 'unchanged') throw new Error('Сервер вернул неожиданный ответ при сохранении номера рейса.')
+      cancelTripNumberEdit()
+      onNotice('Номер рейса сохранён.')
+      await loadShipments()
+    } catch (error) {
+      onError(`Не удалось сохранить номер рейса: ${errorMessage(error)}`)
+    } finally {
+      setTripNumberSaving(false)
+    }
+  }
+  async function applyTripNumberSequence(row: ShipmentRow) {
+    if (!supabase || !dispatcherFields || row.moved_to_date || row.return_source_active === false || tripNumberSaving) return
+    if (!confirmDiscardDraft()) return
+    const match = /^(.*?)([0-9]+)$/.exec(tripNumberValue.trim())
+    if (!match) {
+      onError('Введите номер, который заканчивается цифрами, например 00-1245.')
+      return
+    }
+    const prefix = match[1]
+    const suffix = match[2]
+    const startNumber = Number(suffix)
+    const rowIndex = selectedOperationalRows.findIndex((item) => item.id === row.id)
+    if (rowIndex < 0 || !Number.isSafeInteger(startNumber)) {
+      onError('Не удалось определить позицию рейса или числовую часть номера.')
+      return
+    }
+    const firstNumber = startNumber - rowIndex
+    if (firstNumber < 0 || !Number.isSafeInteger(firstNumber + selectedOperationalRows.length - 1)) {
+      onError('Для выбранного места не хватает числового диапазона. Укажите номер с большей числовой частью.')
+      return
+    }
+    const assignments = selectedOperationalRows.map((item, index) => ({
+      id: item.id,
+      original_trip_number: item.trip_number,
+      trip_number: `${prefix}${String(firstNumber + index).padStart(suffix.length, '0')}`
+    }))
+    setTripNumberSaving(true)
+    try {
+      const { data, error } = await supabase.rpc('update_rc_shipment_trip_numbers', {
+        p_shipment_date: selectedDate,
+        p_rows: assignments
+      })
+      if (error) throw new Error(error.message)
+      const result = data as { status?: string; updated?: number; conflicts?: { id: string; current_trip_number: string | null }[] } | null
+      if (result?.status === 'conflict') {
+        await loadShipments()
+        onError('Один или несколько номеров уже изменены другим сотрудником. Данные обновлены, автозаполнение не применено — повторите действие.')
+        return
+      }
+      if (result?.status !== 'saved' && result?.status !== 'unchanged') throw new Error('Сервер вернул неожиданный ответ при автозаполнении номеров.')
+      cancelTripNumberEdit()
+      onNotice(`Номера рейсов проставлены по порядку: ${assignments.length} записей, ${assignments[0].trip_number} — ${assignments[assignments.length - 1].trip_number}.`)
+      await loadShipments()
+    } catch (error) {
+      onError(`Не удалось проставить номера рейсов: ${errorMessage(error)}`)
+    } finally {
+      setTripNumberSaving(false)
+    }
+  }
+  async function moveShipmentInDay(rowId: string, direction: -1 | 1) {
+    if (!supabase || !dispatcherFields || reorderingRows || !confirmDiscardDraft()) return
+    const currentOrder = [...selectedOperationalRows]
+    const index = currentOrder.findIndex((row) => row.id === rowId)
+    const nextIndex = index + direction
+    if (index < 0 || nextIndex < 0 || nextIndex >= currentOrder.length) return
+    ;[currentOrder[index], currentOrder[nextIndex]] = [currentOrder[nextIndex], currentOrder[index]]
+    setReorderingRows(true)
+    try {
+      const { data, error } = await supabase.rpc('reorder_rc_shipment_day', {
+        p_shipment_date: selectedDate,
+        p_shipment_ids: currentOrder.map((item) => item.id)
+      })
+      if (error) throw new Error(error.message)
+      const result = data as { status?: string } | null
+      if (result?.status !== 'saved') throw new Error('Сервер не подтвердил изменение порядка рейсов.')
+      await loadShipments()
+    } catch (error) {
+      onError(`Не удалось изменить порядок рейсов: ${errorMessage(error)}`)
+    } finally {
+      setReorderingRows(false)
+    }
   }
   async function moveSelectedShipment() {
     if (!supabase || !selectedRow || !draft || movingShipment) return
@@ -1069,7 +1199,7 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
 
       <section className="rc-selected-day-panel">
         <div className="rc-day-records">
-          <div className="rc-day-records-head"><strong>Рейсы выбранного дня</strong><span>{loading ? 'Обновление…' : `${dayRowsTotal} записей`}</span></div>
+          <div className="rc-day-records-head"><div className="rc-day-records-heading"><strong>Рейсы выбранного дня</strong>{dispatcherFields && <small>Стрелки справа меняют порядок · список рядом с номером проставляет последовательность</small>}</div><span>{loading ? 'Обновление…' : `${dayRowsTotal} записей`}</span></div>
           {loading ? <div className="rc-loading"><RefreshCw size={16}/> Загружаем отгрузку…</div> : selectedRows.length ? selectedRows.map((row) => {
             const unit = units.find((item) => item.id === row.business_unit_id)
             const secondUnit = row.is_double_trip ? units.find((item) => item.id === row.second_business_unit_id) : null
@@ -1084,28 +1214,85 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
                 : 'Не все поля диспетчера заполнены'
             const shipmentKind = row.is_return_trip ? 'return' : row.is_extra ? 'extra' : 'outbound'
             const shipmentKindLabel = row.is_return_trip ? 'Возврат БЕ' : row.is_extra ? 'Дополнительный рейс' : 'Отгрузка РЦ'
-            return <button type="button" key={row.id} className={`rc-shipment-record status-${completionState} ${active ? 'active' : ''}`} onClick={() => { if (row.id !== selectedShipmentId && confirmDiscardDraft()) setSelectedShipmentId(row.id) }}>
+            const archived = Boolean(row.moved_to_date)
+            const operational = !archived && row.return_source_active !== false
+            const editableTripNumber = dispatcherFields && operational
+            const editingTripNumber = editingTripId === row.id
+            const operationalIndex = selectedOperationalRows.findIndex((item) => item.id === row.id)
+            return <article key={row.id} className={`rc-shipment-record status-${completionState} ${active ? 'active' : ''} ${archived ? 'is-archived' : ''}`} onClick={(event) => {
+              // Keep the familiar row-to-card selection without intercepting inline controls.
+              if (!(event.target as HTMLElement).closest('button, input')) selectShipment(row.id)
+            }}>
               <span className="rc-record-progress" title={completionLabel} aria-label={completionLabel}/>
-              <span className="rc-record-main">
-                <strong>{unit?.name || 'Бизнес-единица'}{secondUnit && <> <span className="rc-record-destination-arrow">→</span> {secondUnit.name}</>}</strong>
-                <small>{row.is_return_trip
-                  ? <>{`${row.trip_number ? `Рейс ${row.trip_number} · ` : ''}Заявка №${row.return_request_no ?? '—'} · вывоз ${row.return_transport_date ? dateShort(row.return_transport_date) : '—'}`} {row.moved_to_date && <span className="rc-record-moved-label">· Перенесён на {dateShort(row.moved_to_date)}</span>} {row.moved_from_date && <span className="rc-record-moved-label">· Перенесён с {dateShort(row.moved_from_date)}</span>}</>
-                  : row.is_not_redeemed && !row.moved_to_date
-                    ? 'Машину не ожидаем'
-                    : <>{row.trip_number ? `Рейс ${row.trip_number}` : 'Номер рейса не указан'}{row.moved_to_date && <span className="rc-record-moved-label"> · Перенесён на {dateShort(row.moved_to_date)}</span>}{row.moved_from_date && <span className="rc-record-moved-label"> · Перенесён с {dateShort(row.moved_from_date)}</span>}{row.plan_time ? ` · ${row.plan_time}` : ''}{row.is_not_redeemed ? ' · машину не ожидаем' : ''}</>}</small>
-              </span>
-              <span className="rc-record-flags" aria-label="Признаки рейса">
-                {row.is_refrigerated && <span className="rc-record-flag flag-refrigerated" title="Рефрижератор" aria-label="Рефрижератор"><Snowflake size={14}/></span>}
-                {row.is_double_trip && <span className="rc-record-flag flag-double" title="Сдвоенный маршрут" aria-label="Сдвоенный маршрут"><Route size={14}/></span>}
-                {row.is_not_redeemed && <span className="rc-record-flag flag-not-redeemed" title="Рейс не выкуплен" aria-label="Рейс не выкуплен"><Ban size={14}/></span>}
-                {(row.moved_to_date || row.moved_from_date) && <span className="rc-record-flag flag-moved" title={row.moved_to_date ? `Перенесён на ${dateLong(row.moved_to_date)}` : `Перенесён с ${dateLong(row.moved_from_date || '')}`} aria-label="Перенесённый рейс"><MoveTripGlyph size={17}/></span>}
-                <span className={`rc-record-kind kind-${shipmentKind}`} title={shipmentKindLabel} aria-label={shipmentKindLabel}>
-                  {row.is_return_trip ? <Undo2 size={15}/> : row.is_extra ? <Plus size={15}/> : <Truck size={15}/>}
-                </span>
-              </span>
-              <span className="rc-record-time">{normalizeTime(row.arrival_time) || '—'}</span>
-              <span className="rc-record-total">{fullTotal(row)}</span>
-            </button>
+              <div className="rc-record-cell rc-record-place">
+                <span className="rc-record-cell-label">Бизнес-единица</span>
+                <button type="button" className="rc-record-place-button" onClick={() => selectShipment(row.id)} title="Открыть карточку рейса">
+                  <strong>{unit?.name || 'Бизнес-единица'}</strong>
+                  {secondUnit && <small><Route size={11}/> {secondUnit.name}</small>}
+                  {row.is_return_trip && <small>Заявка №{row.return_request_no ?? '—'} · вывоз {row.return_transport_date ? dateShort(row.return_transport_date) : '—'}</small>}
+                  {row.plan_time && <small>План: {row.plan_time}</small>}
+                </button>
+              </div>
+              <div className="rc-record-cell rc-record-trip">
+                <span className="rc-record-cell-label">Номер рейса</span>
+                {editingTripNumber ? <div className="rc-record-trip-edit">
+                  <input
+                    autoFocus
+                    value={tripNumberValue}
+                    onChange={(event) => setTripNumberValue(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') { event.preventDefault(); void saveInlineTripNumber(row) }
+                      if (event.key === 'Escape') { event.preventDefault(); cancelTripNumberEdit() }
+                    }}
+                    placeholder="00-1245"
+                    maxLength={80}
+                    aria-label={`Номер рейса для ${unit?.name || 'БЕ'}`}
+                  />
+                  <div className="rc-record-trip-actions">
+                    <button type="button" className="rc-record-mini-action is-save" onClick={() => void saveInlineTripNumber(row)} disabled={tripNumberSaving} title="Сохранить номер рейса" aria-label="Сохранить номер рейса"><Check size={14}/></button>
+                    <button type="button" className="rc-record-mini-action is-sequence" onClick={() => void applyTripNumberSequence(row)} disabled={tripNumberSaving || !tripNumberValue.trim()} title="Проставить номера по порядку относительно этой строки" aria-label="Автозаполнить последовательность номеров"><ListOrdered size={14}/></button>
+                    <button type="button" className="rc-record-mini-action is-cancel" onClick={cancelTripNumberEdit} disabled={tripNumberSaving} title="Отменить ввод" aria-label="Отменить ввод номера"><X size={13}/></button>
+                  </div>
+                </div> : <div className="rc-record-trip-value">
+                  {row.trip_number
+                    ? <><strong>{row.trip_number}</strong>{editableTripNumber && <button type="button" className="rc-record-mini-action is-edit" onClick={() => startTripNumberEdit(row)} title="Изменить номер рейса" aria-label="Изменить номер рейса"><Pencil size={13}/></button>}</>
+                    : editableTripNumber
+                      ? <button type="button" className="rc-record-trip-add" onClick={() => startTripNumberEdit(row)}><Plus size={12}/> Ввести номер</button>
+                      : <strong className="is-empty">Не указан</strong>}
+                </div>}
+              </div>
+              <div className="rc-record-cell rc-record-movement">
+                <span className="rc-record-cell-label">Перенос</span>
+                {row.moved_to_date ? <div className="rc-record-movement-value is-to"><MoveTripGlyph size={17}/><strong>На {dateShort(row.moved_to_date)}</strong></div>
+                  : row.moved_from_date ? <div className="rc-record-movement-value is-from"><MoveTripGlyph size={17}/><strong>С {dateShort(row.moved_from_date)}</strong></div>
+                    : <span className="rc-record-no-move">Без переноса</span>}
+              </div>
+              <div className="rc-record-cell rc-record-flags-cell">
+                <span className="rc-record-cell-label">Тип и признаки</span>
+                <div className="rc-record-flags" aria-label="Признаки рейса">
+                  <span className={`rc-record-kind kind-${shipmentKind}`} title={shipmentKindLabel} aria-label={shipmentKindLabel}>
+                    {row.is_return_trip ? <Undo2 size={15}/> : row.is_extra ? <Plus size={15}/> : <Truck size={15}/>}
+                  </span>
+                  {row.is_refrigerated && <span className="rc-record-flag flag-refrigerated" title="Рефрижератор" aria-label="Рефрижератор"><Snowflake size={14}/></span>}
+                  {row.is_double_trip && <span className="rc-record-flag flag-double" title="Сдвоенный маршрут" aria-label="Сдвоенный маршрут"><Route size={14}/></span>}
+                  {row.is_not_redeemed && <span className="rc-record-flag flag-not-redeemed" title="Рейс не выкуплен" aria-label="Рейс не выкуплен"><Ban size={14}/></span>}
+                </div>
+              </div>
+              <div className="rc-record-cell rc-record-time-cell">
+                <span className="rc-record-cell-label">Время приезда</span>
+                <strong className="rc-record-time">{normalizeTime(row.arrival_time) || '—'}</strong>
+              </div>
+              <div className="rc-record-cell rc-record-total-cell">
+                <span className="rc-record-cell-label">Итого, мест</span>
+                <strong className="rc-record-total">{fullTotal(row)}</strong>
+              </div>
+              <div className="rc-record-reorder" aria-label="Порядок рейса">
+                {dispatcherFields && operational && <>
+                  <button type="button" className="rc-record-mini-action" onClick={() => void moveShipmentInDay(row.id, -1)} disabled={reorderingRows || operationalIndex <= 0} title="Переместить выше" aria-label="Переместить рейс выше"><ChevronUp size={15}/></button>
+                  <button type="button" className="rc-record-mini-action" onClick={() => void moveShipmentInDay(row.id, 1)} disabled={reorderingRows || operationalIndex < 0 || operationalIndex >= selectedOperationalRows.length - 1} title="Переместить ниже" aria-label="Переместить рейс ниже"><ChevronDown size={15}/></button>
+                </>}
+              </div>
+            </article>
           }) : <div className="rc-empty-state"><CalendarDays size={22}/><strong>На эту дату рейсов пока нет</strong><span>{canCreate ? 'Сформируйте план по графику или добавьте дополнительный рейс.' : 'После формирования плана здесь появятся рейсы.'}</span></div>}
         </div>
       </section>
