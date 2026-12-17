@@ -2,7 +2,7 @@
 export type OperationalRole = 'customer' | 'dispatcher' | 'utz' | 'admin'
 /** General portal roles also include the read-only Security observer role. */
 export type Role = OperationalRole | 'security'
-export type PortalRole = Role | 'super_admin' | 'technician' | 'be'
+export type PortalRole = Role | 'super_admin' | 'technician' | 'be' | 'security' | 'energy'
 export type DispatcherPosition = 'Диспетчер' | 'Руководитель РЦ' | 'Старший смены РЦ'
 export type RequestStatus = 'created' | 'search' | 'confirmed' | 'completed' | 'cancelled'
 export type CargoType = 'goods' | 'equipment' | 'packaging'

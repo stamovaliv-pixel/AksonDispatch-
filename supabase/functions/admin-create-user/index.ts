@@ -10,15 +10,15 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
   headers: { ...cors, 'Content-Type': 'application/json' }
 })
 
-type PortalRole = 'super_admin' | 'admin' | 'technician' | 'utz' | 'dispatcher' | 'be' | 'customer' | 'security'
+type PortalRole = 'super_admin' | 'admin' | 'technician' | 'utz' | 'dispatcher' | 'be' | 'customer' | 'security' | 'energy'
 type LegacyRole = 'customer' | 'dispatcher' | 'utz' | 'admin'
 type DispatcherPosition = 'Диспетчер' | 'Руководитель РЦ' | 'Старший смены РЦ'
 // 'security' is a portal-only observer role; its legacy app_role remains 'customer'.
-const portalRoles: PortalRole[] = ['super_admin', 'admin', 'technician', 'utz', 'dispatcher', 'be', 'customer', 'security']
+const portalRoles: PortalRole[] = ['super_admin', 'admin', 'technician', 'utz', 'dispatcher', 'be', 'customer', 'security', 'energy']
 const positions: DispatcherPosition[] = ['Диспетчер', 'Руководитель РЦ', 'Старший смены РЦ']
 const legacyRoleFor = (role: PortalRole): LegacyRole => {
   if (role === 'super_admin' || role === 'admin') return 'admin'
-  if (role === 'technician' || role === 'be' || role === 'security') return 'customer'
+  if (role === 'technician' || role === 'be' || role === 'security' || role === 'energy') return 'customer'
   if (role === 'utz') return 'utz'
   if (role === 'dispatcher') return 'dispatcher'
   return 'customer'
