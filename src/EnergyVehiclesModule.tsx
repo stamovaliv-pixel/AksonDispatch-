@@ -61,17 +61,17 @@ export default function EnergyVehiclesModule({ profile, onNotice, onError }: { p
   const statusLabel = (v: Vehicle) => v.status === 'inside' ? 'На территории' : v.status === 'expected' ? 'Ожидает въезда' : v.status === 'denied' ? 'Отказано' : 'Выехала'
   return <div className="energy-vehicles">
     <header className="energy-header">
-      <div><span className="energy-eyebrow"><ShieldCheck size={14}/> РАСПРЕДЕЛИТЕЛЬНЫЙ ЦЕНТР · ЭНЕРГИЯ</span><h2>{isEnergy ? 'Регистрация машин' : 'Контроль машин Энергии'}</h2><p>{isEnergy ? 'Укажите госномер ожидаемой машины. Дату приезда указывать не нужно.' : 'Проверка пропуска, фиксация въезда и выезда машин арендатора.'}</p></div>
+      <div><span className="energy-eyebrow"><ShieldCheck size={14}/> РАСПРЕДЕЛИТЕЛЬНЫЙ ЦЕНТР · ТК ЭНЕРГИЯ</span><h2>{isEnergy ? 'Регистрация машин' : 'ТК Энергия'}</h2><p>{isEnergy ? 'Укажите госномер ожидаемой машины. Дату приезда указывать не нужно.' : 'Проверка пропуска, фиксация въезда и выезда машин арендатора.'}</p></div>
       <button className="energy-refresh" onClick={() => void load()} disabled={loading}><RefreshCw size={16}/> Обновить</button>
     </header>
 
     {isEnergy ? <section className="energy-register-card">
       <label htmlFor="energy-plate">Государственный номер автомобиля</label>
       <div className="energy-register-row"><input id="energy-plate" value={plate} onChange={e => setPlate(e.target.value.toUpperCase())} placeholder="Например, А123ВС 750" maxLength={16} onKeyDown={e => { if (e.key === 'Enter') void register() }}/><button onClick={() => void register()} disabled={loading || !plate.trim()}><Plus size={17}/> Зарегистрировать</button></div>
-      <small>Регистрация доступна СБ для проверки до фактического въезда.</small>
+      <small>После регистрации госномер появится в списке для проверки на КПП.</small>
     </section> : <>
       <section className="energy-stats">
-        <article className="energy-stat energy-stat-inside"><span>Сейчас на территории</span><strong>{inside.length}</strong><small>машин Энергии</small></article>
+        <article className="energy-stat energy-stat-inside"><span>Сейчас на территории</span><strong>{inside.length}</strong><small>машин ТК Энергия</small></article>
         <article className="energy-stat energy-stat-expected"><span>Ожидают въезда</span><strong>{expected.length}</strong><small>зарегистрированных машин</small></article>
       </section>
       <section className="energy-search-card">
@@ -87,7 +87,7 @@ export default function EnergyVehiclesModule({ profile, onNotice, onError }: { p
       </section>}
       <section className="energy-inside-list">
         <div className="energy-section-heading"><div><h3><CarFront size={19}/> Машины на территории</h3><p>Список обновляется после фиксации въезда и выезда</p></div><b>{inside.length}</b></div>
-        {inside.length ? <div className="energy-vehicle-list">{inside.map(v => <article key={v.id} className="energy-vehicle-row"><div className="energy-plate">{v.plate_number}</div><div className="energy-vehicle-meta"><strong>На территории</strong><small><Clock3 size={13}/> Въезд: {dateTime(v.entered_at)}</small></div><button onClick={() => void act(v, 'exit')}><LogOut size={15}/> Выехала</button></article>)}</div> : <div className="energy-empty"><CarFront size={25}/><strong>Машин Энергии на территории нет</strong><span>После въезда они появятся здесь.</span></div>}
+        {inside.length ? <div className="energy-vehicle-list">{inside.map(v => <article key={v.id} className="energy-vehicle-row"><div className="energy-plate">{v.plate_number}</div><div className="energy-vehicle-meta"><strong>На территории</strong><small><Clock3 size={13}/> Въезд: {dateTime(v.entered_at)}</small></div><button onClick={() => void act(v, 'exit')}><LogOut size={15}/> Выехала</button></article>)}</div> : <div className="energy-empty"><CarFront size={25}/><strong>Машин ТК Энергия на территории нет</strong><span>После въезда они появятся здесь.</span></div>}
       </section>
     </>}
     {isEnergy && <section className="energy-register-list"><div className="energy-section-heading"><div><h3>Последние регистрации</h3><p>Зарегистрированные госномера</p></div><b>{vehicles.length}</b></div>{vehicles.slice(0, 12).map(v => <div className="energy-compact-row" key={v.id}><strong>{v.plate_number}</strong><span className={`energy-status ${v.status}`}>{statusLabel(v)}</span><small>{dateTime(v.created_at)}</small></div>)}</section>}

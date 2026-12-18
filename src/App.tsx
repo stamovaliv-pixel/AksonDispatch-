@@ -14,7 +14,7 @@ import FuelLimitModule from './FuelLimitModule'
 import './rc-shipment.css'
 import type { BusinessUnit, CargoLine, DispatcherPosition, OperationalRole, PortalRole, Profile, RequestStatus, TransportRequest } from './types'
 
-type View = 'portal-home' | 'overview' | 'calendar' | 'requests' | 'stats-journal' | 'carriers' | 'reports' | 'users' | 'directory' | 'settings' | 'history' | 'instructions' | 'rc-shipment' | 'rc-shipment-references' | 'rc-shipment-schedules' | 'fuel-limits' | 'fuel-references' | 'energy-vehicles'
+type View = 'portal-home' | 'overview' | 'calendar' | 'requests' | 'stats-journal' | 'carriers' | 'reports' | 'users' | 'directory' | 'settings' | 'history' | 'instructions' | 'rc-shipment' | 'rc-shipment-references' | 'rc-shipment-schedules' | 'fuel-limits' | 'fuel-references' | 'energy-vehicles' | 'kpp-axon' | 'kpp-energy'
 type RequestListFilter = 'all' | 'active' | RequestStatus
 type RequestDraft = {
   transport_date: string; slot_number: number; slot_type: 'main' | 'reserve'; from_unit_id: string | null; from_other_address: string | null;
@@ -99,20 +99,21 @@ const roleNames: Record<PortalRole, string> = {
 // changing the existing role/module matrix during a UI-level restructuring.
 // `requests` includes the future dispatcher journal; `rc-shipment` is now the
 // Distribution Center workspace; `warehouse-logistics` is presented as Business Unit.
-type PortalModuleKey = 'requests' | 'client-delivery' | 'warehouse-logistics' | 'rc-shipment' | 'energy-vehicles'
+type PortalModuleKey = 'requests' | 'client-delivery' | 'warehouse-logistics' | 'rc-shipment' | 'energy-vehicles' | 'kpp'
 const portalModules: { key: PortalModuleKey; label: string; icon: typeof FileSpreadsheet; status?: string; detail?: string }[] = [
   { key: 'requests', label: 'Транспортная логистика', icon: Route, detail: 'Заявки, статистика и перевозчики' },
   { key: 'rc-shipment', label: 'Распределительный центр', icon: Package, detail: 'Отгрузка, справочники и графики машин' },
   { key: 'warehouse-logistics', label: 'Бизнес единица', icon: Building2, detail: 'Лимит ГСМ и справочник топливных карт' },
   { key: 'client-delivery', label: 'Клиентская доставка', icon: Truck, status: 'Следующий этап' },
-  { key: 'energy-vehicles', label: 'Машины Энергии', icon: CarFront, detail: 'Регистрация пропусков и контроль въезда/выезда' }
+  { key: 'kpp', label: 'КПП', icon: ShieldCheck, detail: 'Единый контроль въезда и выезда: Аксон и ТК Энергия' },
+  { key: 'energy-vehicles', label: 'ТК Энергия', icon: CarFront, detail: 'Регистрация ожидаемых машин компании ТК Энергия' }
 ]
 // The dispatcher journal is grouped into Transport Logistics in the portal UI.
 // Its legacy DB permission key remains untouched for backward compatibility.
 const roleModuleAccess: Record<PortalRole, PortalModuleKey[]> = {
-  super_admin: ['requests', 'rc-shipment', 'warehouse-logistics', 'client-delivery', 'energy-vehicles'],
-  admin: ['requests', 'rc-shipment', 'warehouse-logistics', 'client-delivery', 'energy-vehicles'],
-  security: ['rc-shipment', 'energy-vehicles'],
+  super_admin: ['requests', 'rc-shipment', 'warehouse-logistics', 'client-delivery', 'kpp'],
+  admin: ['requests', 'rc-shipment', 'warehouse-logistics', 'client-delivery', 'kpp'],
+  security: ['kpp'],
   energy: ['energy-vehicles'],
   technician: ['warehouse-logistics', 'client-delivery'],
   utz: ['requests'],
@@ -126,7 +127,7 @@ const roleDescriptions: Record<PortalRole, string> = {
   technician: 'Работа с модулями Бизнес-единицы и клиентской доставки',
   utz: 'Просмотр и контроль транспортной логистики без редактирования',
   dispatcher: 'Транспортная логистика и распределительный центр',
-  security: 'Контроль въезда и выезда машин арендатора Энергия',
+  security: 'Единый контроль въезда и выезда машин Аксона и ТК Энергия',
   energy: 'Регистрация ожидаемых машин компании Энергия',
   be: 'Как у заказчика: собственные транспортные заявки и календарь, дополнительно — модуль Бизнес единица',
   customer: 'Создание, просмотр и отмена своих транспортных заявок до начала обработки'
@@ -1345,7 +1346,7 @@ function App() {
   const isSuperAdmin = !!profile && portalRoleOf(profile) === 'super_admin'
   const isPortalOnly = !!profile && isPortalOnlyRole(portalRoleOf(profile))
   const visiblePortalModules = profile ? portalModules.filter((module) => roleModuleAccess[portalRoleOf(profile)].includes(module.key)) : []
-  const pageTitles: Record<View, string> = { 'portal-home': 'Мои модули', overview: 'Обзор', calendar: 'Календарь', requests: 'Заявки на транспорт', 'stats-journal': 'Статистика рейсов', carriers: 'Перевозчики', reports: 'Отчёты', users: 'Пользователи', directory: 'Справочник БЕ и РЦ', settings: 'Настройки', history: 'История изменений', instructions: 'Инструкция', 'rc-shipment': 'Отгрузка', 'rc-shipment-references': 'Справочники отгрузки', 'rc-shipment-schedules': 'Графики машин', 'fuel-limits': 'Лимит ГСМ', 'fuel-references': 'Справочник ГСМ', 'energy-vehicles': 'Машины Энергии' }
+  const pageTitles: Record<View, string> = { 'portal-home': 'Мои модули', overview: 'Обзор', calendar: 'Календарь', requests: 'Заявки на транспорт', 'stats-journal': 'Статистика рейсов', carriers: 'Перевозчики', reports: 'Отчёты', users: 'Пользователи', directory: 'Справочник БЕ и РЦ', settings: 'Настройки', history: 'История изменений', instructions: 'Инструкция', 'rc-shipment': 'Отгрузка', 'rc-shipment-references': 'Справочники отгрузки', 'rc-shipment-schedules': 'Графики машин', 'fuel-limits': 'Лимит ГСМ', 'fuel-references': 'Справочник ГСМ', 'energy-vehicles': 'ТК Энергия', 'kpp-axon': 'КПП — Аксон', 'kpp-energy': 'КПП — ТК Энергия' }
 
   if (!supabaseConfigured) return <SetupScreen />
   if (!session || !profile) return <LoginScreen login={login} password={password} setLogin={setLogin} setPassword={setPassword} signIn={signIn} busy={loginBusy} error={error} />
@@ -1361,7 +1362,8 @@ function App() {
     { key: 'reports', label: 'Отчёты', icon: PieChart, staff: true },
     { key: 'history', label: 'История', icon: HistoryIcon, staff: true }
   ]
-  const isRcWorkspace = view === 'rc-shipment' || view === 'rc-shipment-references' || view === 'rc-shipment-schedules' || view === 'energy-vehicles'
+  const isKppWorkspace = view === 'kpp-axon' || view === 'kpp-energy'
+  const isRcWorkspace = view === 'rc-shipment' || view === 'rc-shipment-references' || view === 'rc-shipment-schedules'
   const isFuelWorkspace = view === 'fuel-limits' || view === 'fuel-references'
   const fuelModuleRole = ['be', 'admin', 'super_admin'].includes(portalRoleOf(profile))
   const rcNavItems: { key: View; label: string; icon: typeof LayoutDashboard }[] = [
@@ -1373,8 +1375,13 @@ function App() {
     { key: 'fuel-limits', label: 'Лимит ГСМ', icon: Fuel },
     { key: 'fuel-references', label: 'Справочник', icon: BookOpen }
   ]
-  if (['admin','super_admin'].includes(profile ? portalRoleOf(profile) : '')) rcNavItems.push({ key: 'energy-vehicles', label: 'Машины Энергии', icon: CarFront })
-  const navItems: typeof defaultNavItems = isFuelWorkspace && fuelModuleRole
+  const kppNavItems: { key: View; label: string; icon: typeof LayoutDashboard }[] = [
+    { key: 'kpp-axon', label: 'Аксон', icon: Truck },
+    { key: 'kpp-energy', label: 'ТК Энергия', icon: CarFront }
+  ]
+  const navItems: typeof defaultNavItems = isKppWorkspace
+    ? kppNavItems
+    : isFuelWorkspace && fuelModuleRole
     ? fuelNavItems
     : isRcWorkspace
       ? rcNavItems
@@ -1452,10 +1459,12 @@ function App() {
           const Icon = module.icon
           const requestsLive = module.key === 'requests' && !isPortalOnly
           const rcLive = module.key === 'rc-shipment'
+          const kppLive = module.key === 'kpp'
+          const energyLive = module.key === 'energy-vehicles' && portalRoleOf(profile) === 'energy'
           const fuelLive = module.key === 'warehouse-logistics' && fuelModuleRole
-          const selected = (requestsLive && !isRcWorkspace && !isFuelWorkspace) || (rcLive && isRcWorkspace) || (fuelLive && isFuelWorkspace)
-          const canOpen = requestsLive || rcLive || fuelLive
-          return <button type="button" key={module.key} className={`portal-module-item portal-module-icon-only ${selected ? 'active' : canOpen ? 'ready' : 'pending'}`} aria-label={module.label} aria-current={selected ? 'page' : undefined} title={module.label} disabled={!canOpen} onClick={() => { if (module.key === 'rc-shipment') setView('rc-shipment'); else if (module.key === 'requests' && !isPortalOnly) setView(profile.role === 'customer' ? 'calendar' : 'overview'); else if (module.key === 'warehouse-logistics' && fuelLive) setView('fuel-limits'); setSidebarOpen(false); setError(''); setNotice('') }}>
+          const selected = (requestsLive && !isRcWorkspace && !isFuelWorkspace && !isKppWorkspace) || (rcLive && isRcWorkspace) || (kppLive && isKppWorkspace) || (energyLive && view === 'energy-vehicles') || (fuelLive && isFuelWorkspace)
+          const canOpen = requestsLive || rcLive || kppLive || energyLive || fuelLive
+          return <button type="button" key={module.key} className={`portal-module-item portal-module-icon-only ${selected ? 'active' : canOpen ? 'ready' : 'pending'}`} aria-label={module.label} aria-current={selected ? 'page' : undefined} title={module.label} disabled={!canOpen} onClick={() => { if (module.key === 'rc-shipment') setView('rc-shipment'); else if (module.key === 'kpp') setView('kpp-axon'); else if (module.key === 'energy-vehicles') setView('energy-vehicles'); else if (module.key === 'requests' && !isPortalOnly) setView(profile.role === 'customer' ? 'calendar' : 'overview'); else if (module.key === 'warehouse-logistics' && fuelLive) setView('fuel-limits'); setSidebarOpen(false); setError(''); setNotice('') }}>
             <Icon size={20} strokeWidth={2.1} aria-hidden="true" />
           </button>
         })}
@@ -1475,7 +1484,7 @@ function App() {
         <div className="page-topline"><div><h1>{pageTitles[view]}</h1><p>{getSubtitle(view, profile)}</p></div><div className="page-actions">{view === 'requests' && <MonthControls month={month} setMonth={setMonth} />}{view === 'requests' && <button className="button button-secondary" title="Очистить фильтры заявок" onClick={() => { setRequesterFilter(''); setFromFilter(''); setToFilter(''); setStatusFilter('all'); setShowCancelled(false) }}><RefreshCw size={15} /> Сбросить фильтры</button>}{(view === 'calendar' || view === 'requests') && canCreateRequest && <button className="button button-primary" title="Создать новую заявку на транспорт" onClick={() => setRequestModal({ open: true })}><Plus size={16} /> Новая заявка</button>}</div></div>
         {error && <div className="message message-error"><AlertCircle size={17} /><span>{error}</span><button onClick={() => setError('')} aria-label="Закрыть"><X size={15} /></button></div>}
         {notice && <div className="message message-success"><CheckCircle2 size={17} /><span>{notice}</span><button onClick={() => setNotice('')} aria-label="Закрыть"><X size={15} /></button></div>}
-        {view === 'portal-home' && isPortalOnly && <PortalLandingView role={portalRoleOf(profile)} modules={visiblePortalModules} onOpenModule={(key) => { if (key === 'energy-vehicles') setView('energy-vehicles'); else if (key === 'rc-shipment') setView('rc-shipment'); else if (key === 'warehouse-logistics' && fuelModuleRole) setView('fuel-limits') }} />}
+        {view === 'portal-home' && isPortalOnly && <PortalLandingView role={portalRoleOf(profile)} modules={visiblePortalModules} onOpenModule={(key) => { if (key === 'energy-vehicles') setView('energy-vehicles'); else if (key === 'kpp') setView('kpp-axon'); else if (key === 'rc-shipment') setView('rc-shipment'); else if (key === 'warehouse-logistics' && fuelModuleRole) setView('fuel-limits') }} />}
         {view === 'energy-vehicles' && ['energy','security','admin','super_admin'].includes(portalRoleOf(profile)) && <EnergyVehiclesModule profile={profile} onNotice={setNotice} onError={setError} />}
         {!isPortalOnly && view === 'overview' && profile.role !== 'customer' && <OverviewView profile={profile} requests={ownRequests} occupancy={occupancy} units={units} onNavigate={setView} onRequest={() => setRequestModal({ open: true })} onOpenRequest={(request) => setRequestModal({ open: true, request })} onSelectFilter={(filter) => { setRequesterFilter(''); setFromFilter(''); setToFilter(''); setStatusFilter(filter); setShowCancelled(filter === 'all' || filter === 'cancelled'); setView('requests') }} />}
         {!isPortalOnly && view === 'calendar' && <CalendarView days={calendarDays} requests={ownRequests} allRequests={requests} searchRequests={searchRequests} slots={calendarSlots} occupancy={occupancy} selectedDay={selectedDay} setSelectedDay={setSelectedDay} profile={profile} units={units} minCreateDate={iso(new Date(today.getFullYear(), today.getMonth(), today.getDate() + (profile.role === 'customer' ? (Number(bookingAdvanceDays) || 0) : 0)))} reserveSlotLimit={Number(reserveSlotLimit) || 0} showPrevious30Days={showPrevious30Days} setShowPrevious30Days={setShowPrevious30Days} onCreate={(slot, date) => setRequestModal({ open: true, slot, date })} onOpen={(request) => setRequestModal({ open: true, request })} onCancel={cancelRequest} onDownloadRegistry={(path, name) => downloadPrivateFile(path, name)} onExportCsv={exportSelectedRequestsCsv} onExportRegistries={exportSelectedRegistries} />}
@@ -1492,6 +1501,8 @@ function App() {
           penaltyFrom={carrierPenaltyFrom} setPenaltyFrom={(value) => { setCarrierPenaltyFrom(value); setCarrierPenaltyGenerated(false) }} penaltyTo={carrierPenaltyTo} setPenaltyTo={(value) => { setCarrierPenaltyTo(value); setCarrierPenaltyGenerated(false) }}
           penaltyRows={carrierPenaltyRows} penaltyLoading={carrierPenaltyLoading} penaltyGenerated={carrierPenaltyGenerated} onGenerate={loadCarrierPenaltyReport} />}
         {(view === 'rc-shipment' || view === 'rc-shipment-references' || view === 'rc-shipment-schedules') && roleModuleAccess[portalRoleOf(profile)].includes('rc-shipment') && <RcShipmentModule page={view === 'rc-shipment-references' ? 'references' : view === 'rc-shipment-schedules' ? 'schedules' : 'shipment'} profile={profile} onNotice={setNotice} onError={setError} />}
+        {view === 'kpp-axon' && ['security','admin','super_admin'].includes(portalRoleOf(profile)) && <RcShipmentModule page="shipment" profile={profile} onNotice={setNotice} onError={setError} />}
+        {view === 'kpp-energy' && ['security','admin','super_admin'].includes(portalRoleOf(profile)) && <EnergyVehiclesModule profile={profile} onNotice={setNotice} onError={setError} />}
         {isFuelWorkspace && fuelModuleRole && roleModuleAccess[portalRoleOf(profile)].includes('warehouse-logistics') && <FuelLimitModule page={view === 'fuel-references' ? 'references' : 'limits'} profile={profile} units={units} onNotice={setNotice} onError={setError} />}
         {!isPortalOnly && view === 'users' && isAdmin && <UsersView people={people} units={units} currentUserId={profile.id} formOpen={showUserForm} setFormOpen={setShowUserForm} draft={userDraft} setDraft={setUserDraft} onSubmit={createUser} onToggle={toggleUser} onEdit={openUserEditor} saving={saving} canAssignSuperAdmin={isSuperAdmin} />}
         {!isPortalOnly && view === 'directory' && isAdmin && <DirectoryView units={units} formOpen={unitFormOpen} setFormOpen={setUnitFormOpen} draft={unitDraft} setDraft={setUnitDraft} onSubmit={saveUnit} onToggle={toggleUnit} onEdit={openUnitEditor} saving={saving} />}
@@ -1630,7 +1641,8 @@ function PortalLandingView({ role, modules, onOpenModule }: { role: PortalRole; 
     'rc-shipment': 'Рабочее пространство распределительного центра: отгрузка, справочники и графики машин.',
     'warehouse-logistics': 'Рабочее пространство БЕ: лимит ГСМ, месячный бюджет по ФП и справочник топливных карт.',
     'client-delivery': 'Направление включено в вашу матрицу доступа. Рабочие формы и процессы клиентской доставки будут добавлены отдельным этапом.',
-    'energy-vehicles': role === 'energy' ? 'Простая регистрация госномеров ожидаемых автомобилей без указания даты приезда.' : 'Проверка пропусков, фиксация въезда и выезда машин арендатора Энергия.'
+    'energy-vehicles': 'Простая регистрация госномеров ожидаемых автомобилей ТК Энергия без указания даты приезда.',
+    kpp: 'Единый рабочий модуль службы безопасности: контроль въезда и выезда по Аксону и ТК Энергия.'
   }
   return <div className="portal-landing">
     <section className="portal-welcome-card">
@@ -1642,7 +1654,7 @@ function PortalLandingView({ role, modules, onOpenModule }: { role: PortalRole; 
       {modules.map((module) => {
         const Icon = module.icon
         const matrixOnly = module.key === 'requests' || module.key === 'client-delivery' || (module.key === 'warehouse-logistics' && role !== 'be')
-        const moduleAvailable = module.key === 'rc-shipment' || module.key === 'energy-vehicles' || (module.key === 'warehouse-logistics' && role === 'be')
+        const moduleAvailable = module.key === 'rc-shipment' || module.key === 'kpp' || module.key === 'energy-vehicles' || (module.key === 'warehouse-logistics' && role === 'be')
         return <article className={`portal-landing-module ${moduleAvailable ? 'available' : ''}`} key={module.key}>
           <div className="portal-landing-module-icon"><Icon size={21}/></div>
           <div className="portal-landing-module-copy"><h3>{module.label}</h3><p>{moduleDescriptions[module.key]}</p></div>
@@ -1888,7 +1900,8 @@ function getSubtitle(view: View, profile: Profile) {
   if (view === 'requests') return 'Поиск, контроль статусов и работа с заявками за выбранный месяц.'
   if (view === 'stats-journal') return 'Ежедневная статистика рейсов, контроль отклонений и разбор проблемных ситуаций.'
   if (view === 'carriers') return 'Справочник перевозчиков и отчёт по зафиксированным штрафам за выбранный период.'
-  if (view === 'rc-shipment') return 'Планирование рейсов, заполнение данных отгрузки и контроль работы РЦ.'
+  if (view === 'rc-shipment' || view === 'kpp-axon') return 'Контроль въезда и выезда транспорта Аксона.'
+  if (view === 'kpp-energy') return 'Контроль пропусков, въезда и выезда транспорта арендатора ТК Энергия.'
   if (view === 'rc-shipment-references') return 'Справочники грузчиков, автомобилей и ворот для быстрого заполнения рейсов.'
   if (view === 'rc-shipment-schedules') return 'Недельные графики машин по бизнес-единицам и автоматическое формирование плана.'
   if (view === 'fuel-limits') return 'Остатки топливных карт, бюджет по ФП и автоматически рассчитанный лимит на месяц.'
