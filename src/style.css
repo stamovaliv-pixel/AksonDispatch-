@@ -1823,6 +1823,34 @@ html[data-theme="dark"] .brand-area > img.puls-brand-logo { padding: 0; backgrou
 .portal-landing-module-copy h3 { margin: 1px 0 6px; font-size: 13px; color: var(--text); }
 .portal-landing-module-copy p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.55; }
 .portal-module-state { grid-column: 2; justify-self: start; margin-top: -3px; padding: 5px 8px; border-radius: 20px; background: #f1f6fa; color: #557084; font-size: 9px; font-weight: 700; }
+.portal-landing-module > .portal-module-open-button {
+  grid-column: 2;
+  grid-row: 2;
+  justify-self: start;
+  align-self: start;
+  min-width: 128px;
+  min-height: 40px;
+  max-width: 100%;
+  margin-top: 2px;
+  padding: 10px 17px;
+  border-radius: 10px;
+  gap: 10px;
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+.portal-landing-module > .portal-module-open-button svg {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+  transition: transform .18s ease;
+}
+.portal-landing-module > .portal-module-open-button:hover svg { transform: translateX(2px); }
+.portal-landing-module > .portal-module-open-button:focus-visible {
+  outline: 3px solid rgba(22, 137, 201, .28);
+  outline-offset: 3px;
+}
 .portal-safety-note { display: flex; align-items: flex-start; gap: 9px; padding: 13px 15px; border: 1px solid #dbe9f1; border-radius: 11px; background: #f6fbfe; color: #5f7789; font-size: 10px; line-height: 1.5; }
 .portal-safety-note svg { flex: 0 0 auto; color: #287ca8; }
 .user-position-title { display: block; margin-top: 4px; color: var(--muted); font-size: 10px; }

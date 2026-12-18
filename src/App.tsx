@@ -1694,7 +1694,7 @@ function PortalLandingView({ role, modules, onOpenModule }: { role: PortalRole; 
         return <article className={`portal-landing-module ${moduleAvailable ? 'available' : ''}`} key={module.key}>
           <div className="portal-landing-module-icon"><Icon size={21}/></div>
           <div className="portal-landing-module-copy"><h3>{module.label}</h3><p>{moduleDescriptions[module.key]}</p></div>
-          {moduleAvailable ? <button className="button button-primary button-compact" onClick={() => onOpenModule(module.key)}>Открыть <ArrowRight size={13}/></button> : <span className="portal-module-state">{matrixOnly ? 'По матрице доступа' : 'Следующий этап'}</span>}
+          {moduleAvailable ? <button className="button button-primary portal-module-open-button" onClick={() => onOpenModule(module.key)}>Открыть <ArrowRight size={15}/></button> : <span className="portal-module-state">{matrixOnly ? 'По матрице доступа' : 'Следующий этап'}</span>}
         </article>
       })}
     </div>
