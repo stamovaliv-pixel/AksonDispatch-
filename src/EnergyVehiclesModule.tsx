@@ -24,7 +24,9 @@ type Vehicle = {
 type DashboardFilter = 'inside' | 'expected' | null
 
 const MOSCOW_TIME_ZONE = 'Europe/Moscow'
-const normalizePlate = (value: string) => value.toUpperCase().replace(/[\s-]/g, '')
+// Нормализуем ввод и сохранённый госномер одинаково: пробелы, дефисы и прочие
+// разделители не влияют на поиск. Это позволяет искать и по фрагментам номера.
+const normalizePlate = (value: string) => value.toUpperCase().replace(/[^0-9A-ZА-ЯЁ]/g, '')
 const plateDisplay = (value: string) => value.toUpperCase().replace(/\s+/g, ' ').trim()
 const dateTime = (value: string | null, includeDate = false) => value
   ? new Date(value).toLocaleString('ru-RU', {
@@ -71,7 +73,10 @@ export default function EnergyVehiclesModule({ profile, onNotice, onError }: {
   const expected = vehicles.filter(vehicle => vehicle.status === 'expected')
   const normalizedSearch = normalizePlate(search)
   const matches = useMemo(() => normalizedSearch
-    ? vehicles.filter(vehicle => normalizePlate(vehicle.plate_number).includes(normalizedSearch)).slice(0, 8)
+    ? vehicles.filter(vehicle => {
+        const storedPlate = normalizePlate(vehicle.plate_normalized || vehicle.plate_number)
+        return storedPlate.includes(normalizedSearch)
+      }).slice(0, 8)
     : [], [vehicles, normalizedSearch])
 
   const load = useCallback(async () => {
@@ -274,7 +279,7 @@ export default function EnergyVehiclesModule({ profile, onNotice, onError }: {
           {matches.length ? matches.map(vehicle => <button key={vehicle.id} className={`energy-result ${vehicle.status}`} onClick={() => setSelected(vehicle)}>
             <span><strong>{vehicle.plate_number}</strong><small>{statusLabel(vehicle)} · регистрация {dateTime(vehicle.created_at, true)}</small></span>
             <span className="energy-result-action">Открыть</span>
-          </button>) : <div className="energy-no-match"><XCircle size={18}/> Совпадений не найдено. Машина не зарегистрирована Энергией.</div>}
+          </button>) : <div className="energy-no-match"><XCircle size={18}/> Совпадений не найдено. ТК Энергия не заказывала пропуск на данную машину.</div>}
         </div>}
       </section>
 
