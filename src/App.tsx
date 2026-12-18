@@ -106,7 +106,7 @@ const portalModules: { key: PortalModuleKey; label: string; icon: typeof FileSpr
   { key: 'warehouse-logistics', label: 'Бизнес единица', icon: Building2, detail: 'Лимит ГСМ и справочник топливных карт' },
   { key: 'client-delivery', label: 'Клиентская доставка', icon: Truck, status: 'Следующий этап' },
   { key: 'kpp', label: 'КПП', icon: ShieldCheck, detail: 'Единый контроль въезда и выезда: Аксон и ТК Энергия' },
-  { key: 'energy-vehicles', label: 'ТК Энергия', icon: CarFront, detail: 'Регистрация ожидаемых машин компании ТК Энергия' }
+  { key: 'energy-vehicles', label: 'ТК Энергия', icon: CarFront, detail: 'Заказ временных и постоянных пропусков для автомобилей ТК Энергия' }
 ]
 // The dispatcher journal is grouped into Transport Logistics in the portal UI.
 // Its legacy DB permission key remains untouched for backward compatibility.
@@ -128,7 +128,7 @@ const roleDescriptions: Record<PortalRole, string> = {
   utz: 'Просмотр и контроль транспортной логистики без редактирования',
   dispatcher: 'Транспортная логистика и распределительный центр',
   security: 'Единый контроль въезда и выезда машин Аксона и ТК Энергия',
-  energy: 'Регистрация ожидаемых машин компании Энергия',
+  energy: 'Заказ временных и постоянных пропусков для автомобилей ТК Энергия',
   be: 'Как у заказчика: собственные транспортные заявки и календарь, дополнительно — модуль Бизнес единица',
   customer: 'Создание, просмотр и отмена своих транспортных заявок до начала обработки'
 }
@@ -1508,7 +1508,7 @@ function App() {
         {!isPortalOnly && view === 'directory' && isAdmin && <DirectoryView units={units} formOpen={unitFormOpen} setFormOpen={setUnitFormOpen} draft={unitDraft} setDraft={setUnitDraft} onSubmit={saveUnit} onToggle={toggleUnit} onEdit={openUnitEditor} saving={saving} />}
         {!isPortalOnly && view === 'settings' && isAdmin && <SettingsView bookingAdvanceDays={bookingAdvanceDays} setBookingAdvanceDays={setBookingAdvanceDays} reserveSlotLimit={reserveSlotLimit} setReserveSlotLimit={setReserveSlotLimit} roleLimits={roleLimits} setRoleLimits={setRoleLimits} onSubmit={saveSettings} saving={saving} templateName={registryTemplateName} templateUploading={templateUploading} onTemplateUpload={uploadRegistryTemplate} onDownloadTemplate={downloadRegistryTemplate} />}
         {!isPortalOnly && view === 'reports' && canViewStaffPages && <ReportsView rows={reportRows} packagingRows={packagingReportRows} from={reportsFrom} setFrom={setReportsFrom} to={reportsTo} setTo={setReportsTo} loading={reportsLoading} onGenerate={loadReports} />}
-        {view === 'instructions' && <InstructionsView role={profile.role} />}
+        {view === 'instructions' && <InstructionsView role={profile.role} portalRole={portalRoleOf(profile)} />}
         {!isPortalOnly && view === 'history' && canViewStaffPages && <HistoryView rows={auditRows} people={people} hasMore={historyHasMore} loadingMore={historyLoadingMore} onLoadMore={() => loadHistory(true)} search={historySearch} setSearch={setHistorySearch} entity={historyEntity} setEntity={setHistoryEntity} from={historyFrom} setFrom={setHistoryFrom} to={historyTo} setTo={setHistoryTo} onRefresh={loadHistory} />}
         <footer className="app-footer"><span>ПУЛЬС</span><span>Портал управления логистикой и сервисом · {new Date().getFullYear()}</span></footer>
       </main>
@@ -1586,7 +1586,43 @@ const instructionContent: Record<OperationalRole, { title: string; intro: string
   }
 }
 
-function InstructionsView({ role }: { role: OperationalRole }) {
+function EnergyPermitInstructions() {
+  return <div className="instructions-page">
+    <section className="surface-card instruction-card">
+      <div className="instruction-card-heading"><div className="instruction-role-icon"><BookOpen size={19}/></div><div><h2>Инструкция по заказу пропуска</h2><p>Работа с временными и постоянными пропусками для автомобилей ТК Энергия.</p></div></div>
+      <div className="instruction-sections">
+        <section className="instruction-section"><h3>Как заказать временный пропуск</h3><ul>
+          <li>Откройте модуль «ТК Энергия» и выберите раздел «Временный пропуск».</li>
+          <li>Введите государственный номер автомобиля так, как он указан на регистрационном знаке. Дату и время приезда указывать не нужно.</li>
+          <li>Нажмите «Заказать пропуск». После успешного сохранения госномер появится у службы безопасности в списке ожидающих въезда.</li>
+          <li>Временный пропуск предназначен для одного посещения. После того как машина въедет и затем выедет с территории, пропуск будет израсходован.</li>
+          <li>Для следующего въезда той же машины закажите новый временный пропуск, повторно введя её госномер.</li>
+        </ul></section>
+        <section className="instruction-section"><h3>Как оформить постоянный пропуск</h3><ul>
+          <li>Откройте раздел «Постоянный пропуск».</li>
+          <li>Введите государственный номер автомобиля и нажмите «Добавить постоянный пропуск».</li>
+          <li>Номер появится в списке постоянных пропусков. Такой пропуск не расходуется после въезда и выезда: автомобиль может посещать РЦ повторно без нового заказа.</li>
+          <li>При необходимости постоянный пропуск можно отключить. Если автомобиль находится на территории, сначала дождитесь фиксации выезда.</li>
+          <li>Отключённый пропуск можно восстановить из списка.</li>
+        </ul></section>
+        <section className="instruction-section"><h3>Если оформлены оба типа пропуска</h3><ul>
+          <li>Если для одного госномера одновременно есть действующий временный и постоянный пропуск, служба безопасности сначала использует временный.</li>
+          <li>После въезда и выезда временный пропуск будет израсходован, а постоянный пропуск останется в списке и продолжит действовать.</li>
+          <li>При следующем посещении служба безопасности сможет оформить въезд по постоянному пропуску.</li>
+        </ul></section>
+        <section className="instruction-section"><h3>Как проверить заказ</h3><ul>
+          <li>В разделе «Временный пропуск» смотрите последние заказы и их текущий статус.</li>
+          <li>В разделе «Постоянный пропуск» проверяйте, что госномер находится в списке и имеет статус «Действует постоянно».</li>
+          <li>Если система сообщает, что такой госномер уже зарегистрирован, проверьте существующий список, а не создавайте дубликат.</li>
+          <li>Вводите полный госномер без ошибок. Пробелы и дефисы не влияют на поиск автомобиля службой безопасности.</li>
+        </ul></section>
+      </div>
+    </section>
+  </div>
+}
+
+function InstructionsView({ role, portalRole }: { role: OperationalRole; portalRole: PortalRole }) {
+  if (portalRole === 'energy') return <EnergyPermitInstructions />
   const roles: OperationalRole[] = role === 'admin' ? ['customer', 'dispatcher', 'utz', 'admin'] : [role]
   return <div className="instructions-page">
     {roles.map((item) => {
@@ -1641,7 +1677,7 @@ function PortalLandingView({ role, modules, onOpenModule }: { role: PortalRole; 
     'rc-shipment': 'Рабочее пространство распределительного центра: отгрузка, справочники и графики машин.',
     'warehouse-logistics': 'Рабочее пространство БЕ: лимит ГСМ, месячный бюджет по ФП и справочник топливных карт.',
     'client-delivery': 'Направление включено в вашу матрицу доступа. Рабочие формы и процессы клиентской доставки будут добавлены отдельным этапом.',
-    'energy-vehicles': 'Простая регистрация госномеров ожидаемых автомобилей ТК Энергия без указания даты приезда.',
+    'energy-vehicles': 'Простой заказ пропуска для ожидаемых автомобилей ТК Энергия без указания даты приезда.',
     kpp: 'Единый рабочий модуль службы безопасности: контроль въезда и выезда по Аксону и ТК Энергия.'
   }
   return <div className="portal-landing">
@@ -1662,7 +1698,7 @@ function PortalLandingView({ role, modules, onOpenModule }: { role: PortalRole; 
         </article>
       })}
     </div>
-    <div className="portal-safety-note"><ShieldCheck size={17}/><span>Действующие права диспетчерской не расширены. Новые операционные действия появятся только после отдельного согласования.</span></div>
+    {role !== 'energy' && <div className="portal-safety-note"><ShieldCheck size={17}/><span>Действующие права диспетчерской не расширены. Новые операционные действия появятся только после отдельного согласования.</span></div>}
   </div>
 }
 
@@ -1902,6 +1938,7 @@ function getSubtitle(view: View, profile: Profile) {
   if (view === 'carriers') return 'Справочник перевозчиков и отчёт по зафиксированным штрафам за выбранный период.'
   if (view === 'rc-shipment' || view === 'kpp-axon') return 'Контроль въезда и выезда транспорта Аксона.'
   if (view === 'kpp-energy') return 'Контроль пропусков, въезда и выезда транспорта арендатора ТК Энергия.'
+  if (view === 'energy-vehicles') return 'Простой заказ пропуска для ожидаемых автомобилей ТК Энергия без указания даты приезда.'
   if (view === 'rc-shipment-references') return 'Справочники грузчиков, автомобилей и ворот для быстрого заполнения рейсов.'
   if (view === 'rc-shipment-schedules') return 'Недельные графики машин по бизнес-единицам и автоматическое формирование плана.'
   if (view === 'fuel-limits') return 'Остатки топливных карт, бюджет по ФП и автоматически рассчитанный лимит на месяц.'
