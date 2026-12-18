@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './lib/supabase'
 import type { Profile } from './types'
 import {
-  Search, Plus, LogIn, LogOut, XCircle, CarFront, Clock3, ShieldCheck,
+  Search, Plus, LogIn, LogOut, XCircle, CarFront, Clock3,
   CalendarDays, History, ChevronRight, CheckCircle2,
 } from 'lucide-react'
 import './energy-vehicles.css'
@@ -195,16 +195,12 @@ export default function EnergyVehiclesModule({ profile, onNotice, onError }: {
   const dashboardTitle = dashboardFilter === 'inside' ? 'Сейчас на территории' : 'Ожидают въезда'
 
   return <div className="energy-vehicles">
-    <header className="energy-header">
+    {isEnergy && <header className="energy-header">
       <div>
-        <span className="energy-eyebrow"><ShieldCheck size={14}/> РАСПРЕДЕЛИТЕЛЬНЫЙ ЦЕНТР · ТК ЭНЕРГИЯ</span>
-        <h2>{isEnergy ? 'Регистрация машин' : 'ТК Энергия'}</h2>
-        <p>{isEnergy
-          ? 'Укажите госномер ожидаемой машины. Дату приезда указывать не нужно.'
-          : 'Проверка пропусков, контроль въезда и выезда, история посещений.'}</p>
+        <h2>Регистрация машин</h2>
+        <p>Укажите госномер ожидаемой машины. Дату приезда указывать не нужно.</p>
       </div>
-      <div className="energy-auto-refresh"><Clock3 size={14}/> Автообновление каждые 60 сек.</div>
-    </header>
+    </header>}
 
     {isEnergy ? <>
       <section className="energy-register-card">
