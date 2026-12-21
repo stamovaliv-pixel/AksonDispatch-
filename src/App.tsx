@@ -698,27 +698,54 @@ function App() {
     const searchEnd = new Date(today.getFullYear(), today.getMonth() + 3, 0)
     const searchFromDate = iso(today)
     const searchToDate = iso(searchEnd)
+    // The main request query already covers the calendar range. Load only the
+    // part of the staff search horizon that falls after that range; the overlap
+    // is reused from requestResult below instead of downloading the same rows twice.
+    const searchTailStart = new Date(Math.max(to.getTime(), today.getTime()))
+    searchTailStart.setDate(searchTailStart.getDate() + 1)
+    const searchTailFromDate = iso(searchTailStart)
+    const hasSearchTail = searchTailFromDate <= searchToDate
+    const canLoadStaffSearch = ['dispatcher', 'admin', 'utz'].includes(profile.role)
     // Fetch all directory rows visible under RLS. Customers can see inactive rows only
     // when they are referenced by their own historical requests, so saved route
     // addresses remain readable after a directory entry is deactivated.
     const unitsQuery = supabase.from('business_units').select('*').order('code')
     const requestsSelect = '*, profiles!transport_requests_requester_id_fkey(username), business_units!transport_requests_business_unit_id_fkey(code,name), request_cargo(cargo_type,stock_pallets,kdk_pallets,packaging_qty,equipment_pallet_places)'
-    const [unitResult, requestResult, occupancyResult, calendarSlotResult, searchResult] = await Promise.all([
+    const [unitResult, requestResult, occupancyResult, calendarSlotResult, searchTailResult] = await Promise.all([
       unitsQuery,
       supabase.from('transport_requests').select(requestsSelect)
         .gte('transport_date', fromDate).lte('transport_date', toDate).order('transport_date').order('slot_type').order('slot_number'),
       supabase.rpc('get_slot_occupancy', { p_from_date: fromDate, p_to_date: toDate }),
       supabase.rpc('get_calendar_slot_summary', { p_from_date: fromDate, p_to_date: toDate }),
-      ['dispatcher', 'admin', 'utz'].includes(profile.role)
-        ? supabase.from('transport_requests').select(requestsSelect).gte('transport_date', searchFromDate).lte('transport_date', searchToDate).neq('status', 'cancelled').neq('status', 'completed').order('transport_date').order('slot_type').order('slot_number')
+      canLoadStaffSearch && hasSearchTail
+        ? supabase.from('transport_requests').select(requestsSelect).gte('transport_date', searchTailFromDate).lte('transport_date', searchToDate).neq('status', 'cancelled').neq('status', 'completed').order('transport_date').order('slot_type').order('slot_number')
         : Promise.resolve({ data: [], error: null } as any)
     ])
     if (unitResult.error) setError(`Справочник: ${unitResult.error.message}`)
     else setUnits((unitResult.data || []) as BusinessUnit[])
     if (requestResult.error) setError(`Заявки: ${requestResult.error.message}`)
     else setRequests((requestResult.data || []) as TransportRequest[])
-    if (searchResult.error) setError(`Поиск по календарю: ${searchResult.error.message}`)
-    else setSearchRequests((searchResult.data || []) as TransportRequest[])
+    if (searchTailResult.error) setError(`Поиск по календарю: ${searchTailResult.error.message}`)
+    else {
+      // Reuse the active rows already returned for the calendar/search overlap,
+      // then append only the non-overlapping tail query. Deduplicate defensively
+      // by request ID in case the date-window rules change in a future patch.
+      const overlappingSearchRows = canLoadStaffSearch
+        ? ((requestResult.data || []) as TransportRequest[]).filter((request) =>
+            request.transport_date >= searchFromDate && request.transport_date <= searchToDate
+            && request.status !== 'cancelled' && request.status !== 'completed')
+        : []
+      const searchRowsById = new Map<string, TransportRequest>()
+      ;[...overlappingSearchRows, ...((searchTailResult.data || []) as TransportRequest[])].forEach((request) => {
+        searchRowsById.set(request.id, request)
+      })
+      const nextSearchRequests = Array.from(searchRowsById.values()).sort((a, b) =>
+        a.transport_date.localeCompare(b.transport_date)
+          || a.slot_type.localeCompare(b.slot_type)
+          || a.slot_number - b.slot_number
+      )
+      setSearchRequests(nextSearchRequests)
+    }
     if (occupancyResult.error) setError(`Занятость слотов: ${occupancyResult.error.message}. Проверьте миграцию 0010_split_main_and_reserve_transport_slots.sql.`)
     else setOccupancy((occupancyResult.data || []) as SlotOccupancy[])
     if (calendarSlotResult.error) setError(`Сводка календаря: ${calendarSlotResult.error.message}. Проверьте миграции 0004_role_permissions_calendar_reports.sql и 0010_split_main_and_reserve_transport_slots.sql.`)
