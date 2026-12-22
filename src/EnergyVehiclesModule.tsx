@@ -96,6 +96,7 @@ export default function EnergyVehiclesModule({ profile, onNotice, onError }: {
   const [historyRows, setHistoryRows] = useState<HistoryRow[]>([])
   const [historyLoading, setHistoryLoading] = useState(false)
   const loadingRef = useRef(false)
+  const permanentRegisterInFlightRef = useRef(false)
   const historyRequestIdRef = useRef(0)
   const historyInFlightDateRef = useRef<string | null>(null)
 
@@ -285,24 +286,67 @@ export default function EnergyVehiclesModule({ profile, onNotice, onError }: {
   }
 
   const registerPermanent = async () => {
-    if (!supabase) return
+    if (!supabase || permanentRegisterInFlightRef.current) return
     const value = plateDisplay(permanentPlate)
-    if (normalizePlate(value).length < 5) { onError('Проверьте госномер.'); return }
-    setLoading(true)
-    const { error } = await supabase.from('energy_vehicle_permanent_passes').insert({
-      plate_number: value,
-      plate_normalized: normalizePlate(value),
-      created_by: profile.id,
-      is_active: true,
-    })
-    setLoading(false)
-    if (error) {
-      onError(error.code === '23505' ? 'Этот госномер уже есть в списке постоянных пропусков. Найдите его ниже и при необходимости восстановите.' : error.message)
+    const normalized = normalizePlate(value)
+    if (normalized.length < 5) { onError('Проверьте госномер.'); return }
+
+    // The permanent-pass directory has one row per normalized plate, including
+    // deactivated passes. Check the already-loaded list before making a write.
+    const existingPass = permanentPasses.find(pass =>
+      normalizePlate(pass.plate_normalized || pass.plate_number) === normalized
+    )
+    if (existingPass) {
+      onNotice(existingPass.is_active
+        ? `Постоянный пропуск ${existingPass.plate_number} уже есть в списке. Повторно добавлять его не нужно.`
+        : `Постоянный пропуск ${existingPass.plate_number} уже существует, но отключён. Найдите его в списке и нажмите «Восстановить».`)
       return
     }
-    setPermanentPlate('')
-    onNotice('Постоянный пропуск добавлен. Он не расходуется после въезда и выезда.')
-    await load()
+
+    // Lock synchronously: React state alone does not prevent two rapid clicks
+    // from starting two requests before the disabled state is rendered.
+    permanentRegisterInFlightRef.current = true
+    setLoading(true)
+    try {
+      // DO NOTHING keeps the unique plate index as the source of truth while
+      // turning a duplicate (including a simultaneous insert by another user)
+      // into a normal no-op instead of a PostgreSQL 23505 error.
+      const { data, error } = await supabase.from('energy_vehicle_permanent_passes')
+        .upsert({
+          plate_number: value,
+          plate_normalized: normalized,
+          created_by: profile.id,
+          is_active: true,
+        }, { onConflict: 'plate_normalized', ignoreDuplicates: true })
+        .select('id')
+        .maybeSingle()
+
+      if (error) throw error
+      if (!data) {
+        // A different user may have registered the same plate after this
+        // client's list was loaded. Refresh the list and explain the next step.
+        await load()
+        const { data: currentPass, error: lookupError } = await supabase
+          .from('energy_vehicle_permanent_passes')
+          .select('plate_number,is_active')
+          .eq('plate_normalized', normalized)
+          .maybeSingle()
+        if (lookupError) throw lookupError
+        onNotice(currentPass?.is_active === false
+          ? `Постоянный пропуск ${currentPass.plate_number} уже существует, но отключён. Найдите его в списке и нажмите «Восстановить».`
+          : `Постоянный пропуск ${currentPass?.plate_number || value} уже есть в списке. Повторно добавлять его не нужно.`)
+        return
+      }
+
+      setPermanentPlate('')
+      onNotice('Постоянный пропуск добавлен. Он не расходуется после въезда и выезда.')
+      await load()
+    } catch (error) {
+      onError(error instanceof Error ? error.message : 'Не удалось добавить постоянный пропуск.')
+    } finally {
+      permanentRegisterInFlightRef.current = false
+      setLoading(false)
+    }
   }
 
   const togglePermanentPass = async (pass: PermanentPass) => {
