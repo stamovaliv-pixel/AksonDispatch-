@@ -135,8 +135,10 @@ const roleDescriptions: Record<PortalRole, string> = {
 const dispatcherPositions: DispatcherPosition[] = ['Диспетчер', 'Руководитель РЦ', 'Старший смены РЦ']
 const portalRoleOf = (profile: Pick<Profile, 'portal_role' | 'role'>): PortalRole => profile.portal_role || profile.role
 const isPortalOnlyRole = (role: PortalRole) => role === 'technician' || role === 'security' || role === 'energy'
-// The SБРЦ observer remains portal-only but can use personal notifications.
-const canAccessNotifications = (role: PortalRole) => role !== 'technician'
+// Legacy user-notification broadcasts are available to operational roles and
+// the security observer (migration 0034). Energy is portal-only and has no
+// Realtime policy for this topic, so do not fetch notifications or subscribe.
+const canAccessNotifications = (role: PortalRole) => role !== 'technician' && role !== 'energy'
 const canAccessStatisticsJournal = (profile: Pick<Profile, 'portal_role' | 'role'>) => ['super_admin', 'admin', 'dispatcher'].includes(portalRoleOf(profile))
 // Only transport operators (legacy portal role: dispatcher), admins and super admins may manage the carrier directory.
 const canManageTransportCarriers = (profile: Pick<Profile, 'portal_role' | 'role'>) => ['dispatcher', 'admin', 'super_admin'].includes(portalRoleOf(profile))
@@ -150,22 +152,7 @@ const today = new Date(moscowToday.year, moscowToday.month - 1, moscowToday.day)
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const monthTitle = (d: Date) => d.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' })
 const dateLabel = (value: string, options: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'long', year: 'numeric' }) => new Date(`${value}T00:00:00`).toLocaleDateString('ru-RU', options)
-const errorText = (e: unknown) => {
-  if (e instanceof Error && e.message) return e.message
-  if (typeof e === 'string' && e.trim()) return e
-  if (e && typeof e === 'object') {
-    const value = e as Record<string, unknown>
-    const message = typeof value.message === 'string' ? value.message : ''
-    const details = typeof value.details === 'string' ? value.details : ''
-    const hint = typeof value.hint === 'string' ? value.hint : ''
-    const code = typeof value.code === 'string' ? value.code : ''
-    const parts = [message, details, hint ? `Подсказка: ${hint}` : '', code ? `Код: ${code}` : ''].filter(Boolean)
-    if (parts.length) return parts.join(' · ')
-    try { return JSON.stringify(e) || 'Не удалось выполнить операцию. Попробуйте ещё раз.' }
-    catch { return 'Не удалось выполнить операцию. Попробуйте ещё раз.' }
-  }
-  return 'Не удалось выполнить операцию. Попробуйте ещё раз.'
-}
+const errorText = (e: unknown) => e instanceof Error ? e.message : 'Не удалось выполнить операцию. Попробуйте ещё раз.'
 const matchesAllTerms = (text: string, query: string) => { const terms = query.toLocaleLowerCase('ru-RU').trim().split(/\s+/).filter(Boolean); const normalized = text.toLocaleLowerCase('ru-RU'); return terms.every((term) => normalized.includes(term)) }
 
 function App() {
@@ -1051,7 +1038,6 @@ function App() {
     if (existing ? !mayEdit : !mayCreate) { setError('У вашей роли нет прав на это действие.'); return }
     if (staff && payload.transport_date < iso(today)) { setError('Сотрудники могут создавать и переносить заявки только на текущую или будущую дату.'); return }
     setSaving(true); setError('')
-    let saveStage = 'Проверка данных заявки'
     try {
       const maySelectRequester = profile.role === 'admin' || (profile.role === 'dispatcher' && !existing)
       const requesterId = maySelectRequester ? (payload.requester_id || existing?.requester_id || '') : (existing?.requester_id || profile.id)
@@ -1071,19 +1057,16 @@ function App() {
       }
       let id = existing?.id
       if (existing) {
-        saveStage = 'Обновление основной записи (transport_requests)'
         const { data: updatedRow, error: updateError } = await supabase.from('transport_requests')
           .update(base).eq('id', existing.id).select('id').maybeSingle()
         if (updateError) throw updateError
         if (!updatedRow) throw new Error('Заявка не обновлена: база данных не вернула изменённую запись. Проверьте права вашей роли.')
       } else {
-        saveStage = 'Создание основной записи (transport_requests)'
         const { data, error: insertError } = await supabase.from('transport_requests').insert(base).select('id').single()
         if (insertError) throw insertError
         id = data.id
       }
       if (!id) throw new Error('Не удалось определить номер заявки.')
-      saveStage = 'Подготовка состава груза (request_cargo:delete)'
       const { error: deleteError } = await supabase.from('request_cargo').delete().eq('request_id', id)
       if (deleteError) throw deleteError
       const cargoRows: CargoLine[] = payload.cargo_types.map((cargoType) => ({
@@ -1092,7 +1075,6 @@ function App() {
         equipment_pallet_places: cargoType === 'equipment' ? payload.equipment_pallet_places : 0
       }))
       if (cargoRows.length) {
-        saveStage = 'Сохранение состава груза (request_cargo:insert)'
         const { error: cargoError } = await supabase.from('request_cargo').insert(cargoRows.map((row) => ({ ...row, request_id: id })))
         if (cargoError) throw cargoError
       }
@@ -1107,11 +1089,9 @@ function App() {
           // Use an ASCII-only Storage key; preserve the original filename in
           // registry_file_name for display and download.
           const storagePath = `requests/${id}/${crypto.randomUUID()}.${extension}`
-          saveStage = 'Загрузка реестра в Storage'
           const { error: uploadError } = await supabase.storage.from('dispatch-files').upload(storagePath, file, { upsert: false, contentType: file.type || 'application/octet-stream' })
           if (uploadError) registryWarning = `Не удалось прикрепить реестр: ${uploadError.message}`
           else {
-            saveStage = 'Привязка реестра к заявке (transport_requests:update)'
             const { data: attachedRow, error: attachError } = await supabase.from('transport_requests')
               .update({ registry_file_path: storagePath, registry_file_name: file.name })
               .eq('id', id).select('id').maybeSingle()
@@ -1127,7 +1107,6 @@ function App() {
       }
 
       if (existing?.status === 'confirmed' && existing.dockslot_booking_id && existing.dockslot_slot_hour !== null && existing.dockslot_slot_hour !== undefined) {
-        saveStage = 'Синхронизация изменений с DockSlot'
         const { error: syncError } = await supabase.functions.invoke('puls-dockslot', {
           body: { action: 'update', request_id: existing.id, slot_hour: existing.dockslot_slot_hour }
         })
@@ -1143,7 +1122,7 @@ function App() {
       await loadData(savedMonth)
       if (registryWarning) setError(`${registryWarning} Заявка сохранена; реестр можно добавить позднее, открыв её на редактирование.`)
       if (staff) await loadHistory()
-    } catch (e) { setError(`${saveStage}: ${errorText(e)}`) }
+    } catch (e) { setError(errorText(e)) }
     finally { setSaving(false) }
   }
 
