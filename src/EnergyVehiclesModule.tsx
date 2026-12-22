@@ -15,12 +15,8 @@ type TemporaryPass = {
   plate_normalized: string
   status: VehicleStatus
   created_at: string
-  created_by: string
   entered_at: string | null
-  entered_by: string | null
   exited_at: string | null
-  exited_by: string | null
-  updated_at: string
 }
 type PermanentPass = {
   id: string
@@ -28,18 +24,12 @@ type PermanentPass = {
   plate_normalized: string
   is_active: boolean
   created_at: string
-  created_by: string
-  updated_at: string
-  deactivated_at: string | null
-  deactivated_by: string | null
 }
 type PermanentVisit = {
   id: string
   permanent_pass_id: string
   entered_at: string
-  entered_by: string
   exited_at: string | null
-  exited_by: string | null
 }
 type DashboardFilter = 'inside' | 'expected' | null
 type Selection =
@@ -106,6 +96,8 @@ export default function EnergyVehiclesModule({ profile, onNotice, onError }: {
   const [historyRows, setHistoryRows] = useState<HistoryRow[]>([])
   const [historyLoading, setHistoryLoading] = useState(false)
   const loadingRef = useRef(false)
+  const historyRequestIdRef = useRef(0)
+  const historyInFlightDateRef = useRef<string | null>(null)
 
   const insideTemporary = temporaryPasses.filter(pass => pass.status === 'inside')
   const expectedTemporary = temporaryPasses.filter(pass => pass.status === 'expected')
@@ -148,9 +140,15 @@ export default function EnergyVehiclesModule({ profile, onNotice, onError }: {
     setLoading(true)
     try {
       const [temporaryResult, permanentResult, visitsResult] = await Promise.all([
-        supabase.from('energy_vehicle_passes').select('*').order('created_at', { ascending: false }).limit(1000),
-        supabase.from('energy_vehicle_permanent_passes').select('*').order('created_at', { ascending: false }).limit(1000),
-        supabase.from('energy_vehicle_permanent_visits').select('*').is('exited_at', null).order('entered_at', { ascending: false }).limit(1000),
+        supabase.from('energy_vehicle_passes')
+          .select('id,plate_number,plate_normalized,status,created_at,entered_at,exited_at')
+          .order('created_at', { ascending: false }).limit(1000),
+        supabase.from('energy_vehicle_permanent_passes')
+          .select('id,plate_number,plate_normalized,is_active,created_at')
+          .order('created_at', { ascending: false }).limit(1000),
+        supabase.from('energy_vehicle_permanent_visits')
+          .select('id,permanent_pass_id,entered_at,exited_at')
+          .is('exited_at', null).order('entered_at', { ascending: false }).limit(1000),
       ])
       if (temporaryResult.error) throw temporaryResult.error
       if (permanentResult.error) throw permanentResult.error
@@ -167,23 +165,40 @@ export default function EnergyVehiclesModule({ profile, onNotice, onError }: {
   }, [onError])
 
   const loadHistory = useCallback(async (date: string) => {
-    if (!supabase || !date) return
+    if (!supabase || !date || historyInFlightDateRef.current === date) return
+    const requestId = ++historyRequestIdRef.current
+    historyInFlightDateRef.current = date
     setHistoryLoading(true)
     try {
       const bounds = moscowDayBounds(date)
-      const [temporaryResult, permanentResult, permanentPassResult] = await Promise.all([
+      const [temporaryResult, permanentResult] = await Promise.all([
         supabase.from('energy_vehicle_passes').select('id, plate_number, entered_at, exited_at, status')
           .not('entered_at', 'is', null).gte('entered_at', bounds.start).lt('entered_at', bounds.end)
           .order('entered_at', { ascending: false }).limit(1000),
         supabase.from('energy_vehicle_permanent_visits').select('id, permanent_pass_id, entered_at, exited_at')
           .gte('entered_at', bounds.start).lt('entered_at', bounds.end)
           .order('entered_at', { ascending: false }).limit(1000),
-        supabase.from('energy_vehicle_permanent_passes').select('id, plate_number'),
       ])
       if (temporaryResult.error) throw temporaryResult.error
       if (permanentResult.error) throw permanentResult.error
-      if (permanentPassResult.error) throw permanentPassResult.error
-      const passesById = new Map<string, { plate_number: string }>((permanentPassResult.data || []).map((pass: any): [string, { plate_number: string }] => [pass.id, { plate_number: pass.plate_number }]))
+
+      // Fetch only permanent-pass labels referenced by visits for this date.
+      // Previously the entire permanent-pass directory (up to 1,000 rows) was read on every history refresh.
+      const permanentPassIds = [...new Set((permanentResult.data || [])
+        .map((item: any) => String(item.permanent_pass_id || ''))
+        .filter(Boolean))]
+      let permanentPassRows: { id: string; plate_number: string }[] = []
+      if (permanentPassIds.length) {
+        const { data, error } = await supabase.from('energy_vehicle_permanent_passes')
+          .select('id, plate_number').in('id', permanentPassIds)
+        if (error) throw error
+        permanentPassRows = (data || []) as { id: string; plate_number: string }[]
+      }
+      if (requestId !== historyRequestIdRef.current) return
+
+      const passesById = new Map<string, { plate_number: string }>(permanentPassRows.map(
+        (pass): [string, { plate_number: string }] => [pass.id, { plate_number: pass.plate_number }]
+      ))
       const temporaryRows: HistoryRow[] = (temporaryResult.data || []).map((item: any) => ({
         id: `temporary-${item.id}`,
         plate_number: item.plate_number,
@@ -202,21 +217,49 @@ export default function EnergyVehiclesModule({ profile, onNotice, onError }: {
       }))
       setHistoryRows([...temporaryRows, ...permanentRows].sort((a, b) => b.entered_at.localeCompare(a.entered_at)))
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Не удалось загрузить историю въездов.')
+      if (requestId === historyRequestIdRef.current) {
+        onError(error instanceof Error ? error.message : 'Не удалось загрузить историю въездов.')
+      }
     } finally {
-      setHistoryLoading(false)
+      if (requestId === historyRequestIdRef.current) {
+        historyInFlightDateRef.current = null
+        setHistoryLoading(false)
+      }
     }
   }, [onError])
 
+  // Keep live pass status fresh only while this page is visible. Hidden tabs no longer
+  // download the same lists every minute; returning to the tab triggers an immediate refresh.
   useEffect(() => {
     void load()
-    if (!isEnergy) void loadHistory(historyDate)
-    const interval = window.setInterval(() => {
-      void load()
-      if (!isEnergy) void loadHistory(historyDate)
-    }, 60_000)
-    return () => window.clearInterval(interval)
-  }, [load, loadHistory, historyDate, isEnergy])
+    const refreshVisible = () => {
+      if (document.visibilityState === 'visible') void load()
+    }
+    const interval = window.setInterval(refreshVisible, 60_000)
+    document.addEventListener('visibilitychange', refreshVisible)
+    return () => {
+      window.clearInterval(interval)
+      document.removeEventListener('visibilitychange', refreshVisible)
+    }
+  }, [load])
+
+  // History keeps its existing 60-second refresh while the page is visible.
+  // Changing the history date no longer forces an unrelated reload of active pass lists.
+  useEffect(() => {
+    if (isEnergy) return
+    void loadHistory(historyDate)
+    const refreshVisibleHistory = () => {
+      if (document.visibilityState === 'visible') void loadHistory(historyDate)
+    }
+    const interval = window.setInterval(refreshVisibleHistory, 60_000)
+    document.addEventListener('visibilitychange', refreshVisibleHistory)
+    return () => {
+      historyRequestIdRef.current += 1
+      window.clearInterval(interval)
+      document.removeEventListener('visibilitychange', refreshVisibleHistory)
+    }
+  }, [loadHistory, historyDate, isEnergy])
+
 
   const registerTemporary = async () => {
     if (!supabase) return
