@@ -374,7 +374,8 @@ const normalizeVehicleKey = (value: string) => value.trim().replace(/[\s-]+/g, '
 const normalizePhoneKey = (value: string) => { const digits = value.replace(/\D/g, ''); return digits.length >= 10 ? digits.slice(-10) : digits }
 const normalizeDriverKey = (value: string) => value.trim().replace(/\s+/g, ' ').toLocaleLowerCase('ru-RU')
 const moneylessTotal = (row: ShipmentRow) => (Number(row.kdkz) || 0) + (Number(row.im_stock) || 0)
-const fullTotal = (row: ShipmentRow) => moneylessTotal(row) + (Number(row.kdk) || 0) + (Number(row.auto_fill_move) || 0)
+const movementTotal = (row: ShipmentRow) => (Number(row.kdk) || 0) + (Number(row.auto_fill_move) || 0)
+const fullTotal = (row: ShipmentRow) => moneylessTotal(row) + movementTotal(row)
 
 function MoveTripGlyph({ size = 14 }: { size?: number }) {
   return <svg
@@ -1302,6 +1303,10 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
   </div>
 
   const dayRowsTotal = selectedRows.length
+  const extraTripsCount = selectedRows.filter((row) => row.is_extra).length
+  const returnTripsCount = selectedRows.filter((row) => row.is_return_trip).length
+  const reportTotalTrips = dayRowsTotal + extraTripsCount + returnTripsCount
+  const reportTotalCargoPlaces = selectedRows.reduce((sum, row) => sum + fullTotal(row), 0)
   return <div className="rc-module-content">
     <div className="rc-module-intro"><span className="rc-eyebrow">РАСПРЕДЕЛИТЕЛЬНЫЙ ЦЕНТР</span><h2>Отгрузка</h2><p>Планирование и контроль рейсов РЦ. На текущие и будущие даты строки по графику создаются автоматически при открытии дня.</p></div>
 
@@ -1634,10 +1639,10 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
     </div>}
     {showDailyReport && <div className="rc-daily-report-overlay" role="dialog" aria-modal="true" aria-label="Итоги отгрузки за день" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowDailyReport(false) }}>
       <div className="rc-daily-report-dialog">
-        <div className="rc-daily-report-toolbar"><div><strong>Итоги дня</strong><span>{dateLong(selectedDate)} · {selectedRows.length} рейсов</span></div><div><button className="button button-secondary" onClick={() => window.print()}><Printer size={14}/> Печать / сохранить PDF</button><button className="button button-secondary rc-report-copy-button" onClick={() => void copyDailyReportImage()} disabled={copyingDailyReport} title="Скопировать отчёт как изображение для вставки в чат"><Copy size={14}/>{copyingDailyReport ? 'Готовим снимок…' : 'Копировать снимок'}</button><button className="icon-button" title="Закрыть" onClick={() => setShowDailyReport(false)}><X size={16}/></button></div></div>
+        <div className="rc-daily-report-toolbar"><div><strong>Итоги дня</strong><span>{dateLong(selectedDate)}</span></div><div><button className="button button-secondary" onClick={() => window.print()}><Printer size={14}/> Печать / сохранить PDF</button><button className="button button-secondary rc-report-copy-button" onClick={() => void copyDailyReportImage()} disabled={copyingDailyReport} title="Скопировать отчёт как изображение для вставки в чат"><Copy size={14}/>{copyingDailyReport ? 'Готовим снимок…' : 'Копировать снимок'}</button><button className="icon-button" title="Закрыть" onClick={() => setShowDailyReport(false)}><X size={16}/></button></div></div>
         <div ref={dailyReportSheetRef} className={`rc-daily-report-sheet ${selectedRows.length > 10 ? 'is-dense' : ''} ${selectedRows.length > 16 ? 'is-ultra-compact' : ''}`}>
-          <header className="rc-daily-report-header"><div><span className="rc-report-brand">ПУЛЬС <i>•</i> РЦ</span><h2>Итоги отгрузки</h2><p>{dateLong(selectedDate)}</p></div><div className="rc-report-summary"><span><b>{selectedRows.length}</b> рейсов</span><span><b>{selectedRows.filter((row) => row.is_extra).length}</b> доп.</span><span><b>{selectedRows.filter((row) => row.is_return_trip).length}</b> возвратных</span><span><b>{selectedRows.filter((row) => row.is_not_redeemed).length}</b> не выкуплено</span><span><b>{selectedRows.reduce((sum, row) => sum + fullTotal(row), 0).toLocaleString('ru-RU')}</b> итого</span></div></header>
-          {selectedRows.length ? <table className="rc-daily-report-table"><thead><tr><th>Маршрут / рейс</th><th>План / приезд</th><th>Ворота</th><th>Загрузка / убытие</th><th>Автомобиль / водитель / телефон</th><th>Грузчик</th><th>КДКЗ / ИМ сток / O</th><th>КДК / перемещение / R</th></tr></thead><tbody>{selectedRows.map((row) => {
+          <header className="rc-daily-report-header"><div><span className="rc-report-brand">ПУЛЬС <i>•</i> РЦ</span><h2>Итоги отгрузки</h2><p>{dateLong(selectedDate)}</p></div><div className="rc-report-summary"><span><b>{selectedRows.length}</b> рейсов</span><span><b>{selectedRows.filter((row) => row.is_extra).length}</b> доп.</span><span><b>{selectedRows.filter((row) => row.is_return_trip).length}</b> возвратных</span><span><b>{selectedRows.filter((row) => row.is_not_redeemed).length}</b> не выкуплено</span><span><b>{reportTotalTrips.toLocaleString('ru-RU')}</b> итого</span></div></header>
+          {selectedRows.length ? <table className="rc-daily-report-table"><thead><tr><th>Маршрут / рейс</th><th>План / приезд</th><th>Ворота</th><th>Загрузка / убытие</th><th>Автомобиль / водитель / телефон</th><th>Грузчик</th><th>КДКЗ / ИМ сток / O</th><th>КДК / перемещение / R</th><th>Итого грузомест</th></tr></thead><tbody>{selectedRows.map((row) => {
             const first = units.find((unit) => unit.id === row.business_unit_id)
             const second = row.is_double_trip ? units.find((unit) => unit.id === row.second_business_unit_id) : null
             const loader = loaders.find((item) => item.id === row.loader_id)
@@ -1649,10 +1654,11 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
               <td><strong>{row.vehicle_number || '—'}</strong><small>{row.driver_name || 'Водитель не указан'}</small><small>{row.phone || 'Телефон не указан'}</small></td>
               <td>{loader?.full_name || '—'}</td>
               <td>{row.kdkz ?? 0} / {row.im_stock ?? 0}<strong className="rc-report-number">{moneylessTotal(row)}</strong></td>
-              <td>{row.kdk ?? 0} / {row.auto_fill_move ?? 0}<strong className="rc-report-number">{fullTotal(row)}</strong></td>
+              <td>{row.kdk ?? 0} / {row.auto_fill_move ?? 0}<strong className="rc-report-number">{movementTotal(row)}</strong></td>
+              <td><strong className="rc-report-number rc-report-grand-total">{fullTotal(row).toLocaleString('ru-RU')}</strong></td>
             </tr>
           })}</tbody></table> : <div className="rc-report-empty">На выбранную дату рейсов нет.</div>}
-          <footer className="rc-daily-report-footer"><span>Сформировано в ПУЛЬС · Распределительный центр</span><span>Итого по рейсам: {selectedRows.reduce((sum, row) => sum + fullTotal(row), 0).toLocaleString('ru-RU')}</span></footer>
+          <footer className="rc-daily-report-footer"><span>Сформировано в ПУЛЬС · Распределительный центр</span><span>Итого грузомест — {reportTotalCargoPlaces.toLocaleString('ru-RU')}</span></footer>
         </div>
         <div className="rc-daily-report-hint">Отчёт подготовлен для одного снимка экрана. При печати выберите альбомную ориентацию или сохранение в PDF.</div>
       </div>
