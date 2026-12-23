@@ -51,6 +51,13 @@ type SearchMatch = {
   pass: PermanentPass
   visit: PermanentVisit | null
 }
+type TemporaryFormNotice = { kind: 'warning' | 'info' | 'error'; message: string }
+type TemporaryPassLookup = {
+  plate: string
+  status: 'idle' | 'checking' | 'available' | 'active' | 'error'
+  pass?: TemporaryPass
+  message?: string
+}
 
 const MOSCOW_TIME_ZONE = 'Europe/Moscow'
 const normalizePlate = (value: string) => value.toUpperCase().replace(/[^0-9A-ZА-ЯЁ]/g, '')
@@ -87,6 +94,8 @@ export default function EnergyVehiclesModule({ profile, onNotice, onError }: {
   const [permanentPasses, setPermanentPasses] = useState<PermanentPass[]>([])
   const [activePermanentVisits, setActivePermanentVisits] = useState<PermanentVisit[]>([])
   const [temporaryPlate, setTemporaryPlate] = useState('')
+  const [temporaryPassLookup, setTemporaryPassLookup] = useState<TemporaryPassLookup>({ plate: '', status: 'idle' })
+  const [temporaryFormNotice, setTemporaryFormNotice] = useState<TemporaryFormNotice | null>(null)
   const [permanentPlate, setPermanentPlate] = useState('')
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(false)
@@ -96,6 +105,7 @@ export default function EnergyVehiclesModule({ profile, onNotice, onError }: {
   const [historyRows, setHistoryRows] = useState<HistoryRow[]>([])
   const [historyLoading, setHistoryLoading] = useState(false)
   const loadingRef = useRef(false)
+  const temporaryRegisterInFlightRef = useRef(false)
   const permanentRegisterInFlightRef = useRef(false)
   const historyRequestIdRef = useRef(0)
   const historyInFlightDateRef = useRef<string | null>(null)
@@ -105,6 +115,55 @@ export default function EnergyVehiclesModule({ profile, onNotice, onError }: {
   const insidePermanentVisits = activePermanentVisits
   const insideCount = insideTemporary.length + insidePermanentVisits.length
   const normalizedSearch = normalizePlate(search)
+  const normalizedTemporaryPlate = normalizePlate(temporaryPlate)
+  const temporaryPlateIsValid = normalizedTemporaryPlate.length >= 5
+  const currentTemporaryPassLookup = temporaryPassLookup.plate === normalizedTemporaryPlate
+    ? temporaryPassLookup
+    : null
+  const temporaryPassLookupPending = temporaryPlateIsValid
+    && (!currentTemporaryPassLookup || currentTemporaryPassLookup.status === 'checking')
+  const activeTemporaryPassForInput = currentTemporaryPassLookup?.status === 'active'
+    ? currentTemporaryPassLookup.pass || null
+    : null
+  const activePermanentPassForInput = permanentPasses.find(pass =>
+    pass.is_active && normalizePlate(pass.plate_normalized || pass.plate_number) === normalizedTemporaryPlate
+  ) || null
+
+  useEffect(() => {
+    const plate = normalizedTemporaryPlate
+    if (!supabase || plate.length < 5) {
+      setTemporaryPassLookup({ plate, status: 'idle' })
+      return
+    }
+
+    let cancelled = false
+    setTemporaryPassLookup({ plate, status: 'checking' })
+    const timeout = window.setTimeout(async () => {
+      try {
+        const { data, error } = await supabase
+          .from('energy_vehicle_passes')
+          .select('id,plate_number,plate_normalized,status,created_at,entered_at,exited_at')
+          .eq('plate_normalized', plate)
+          .in('status', ['expected', 'inside'])
+          .maybeSingle()
+        if (cancelled) return
+        if (error) {
+          setTemporaryPassLookup({ plate, status: 'error', message: 'Не удалось проверить номер по базе пропусков. Можно повторить попытку кнопкой заказа.' })
+          return
+        }
+        setTemporaryPassLookup(data
+          ? { plate, status: 'active', pass: data as TemporaryPass }
+          : { plate, status: 'available' })
+      } catch {
+        if (!cancelled) setTemporaryPassLookup({ plate, status: 'error', message: 'Не удалось проверить номер по базе пропусков. Проверьте соединение и повторите попытку.' })
+      }
+    }, 350)
+
+    return () => {
+      cancelled = true
+      window.clearTimeout(timeout)
+    }
+  }, [normalizedTemporaryPlate, temporaryPasses])
 
   const permanentById = useMemo(() => new Map(permanentPasses.map(pass => [pass.id, pass])), [permanentPasses])
   const matches = useMemo<SearchMatch[]>(() => {
@@ -138,7 +197,6 @@ export default function EnergyVehiclesModule({ profile, onNotice, onError }: {
   const load = useCallback(async () => {
     if (!supabase || loadingRef.current) return
     loadingRef.current = true
-    setLoading(true)
     try {
       const [temporaryResult, permanentResult, visitsResult] = await Promise.all([
         supabase.from('energy_vehicle_passes')
@@ -161,7 +219,6 @@ export default function EnergyVehiclesModule({ profile, onNotice, onError }: {
       onError(error instanceof Error ? error.message : 'Не удалось загрузить пропуска ТК Энергия.')
     } finally {
       loadingRef.current = false
-      setLoading(false)
     }
   }, [onError])
 
@@ -263,26 +320,99 @@ export default function EnergyVehiclesModule({ profile, onNotice, onError }: {
 
 
   const registerTemporary = async () => {
-    if (!supabase) return
+    if (!supabase || temporaryRegisterInFlightRef.current) return
     const value = plateDisplay(temporaryPlate)
-    if (normalizePlate(value).length < 5) { onError('Проверьте госномер.'); return }
+    const normalized = normalizePlate(value)
+    if (normalized.length < 5) return
+
+    // The inline warning is already visible for a matching active pass.
+    if (activeTemporaryPassForInput) return
+
+    // State alone does not stop two rapid clicks before React rerenders.
+    // The database unique index remains the final protection against concurrent orders.
+    temporaryRegisterInFlightRef.current = true
     setLoading(true)
-    const { error } = await supabase.from('energy_vehicle_passes').insert({
-      plate_number: value,
-      plate_normalized: normalizePlate(value),
-      created_by: profile.id,
-      status: 'expected',
-    })
-    setLoading(false)
-    if (error) {
-      onError(error.code === '23505'
-        ? 'Для этого госномера уже есть действующий временный пропуск: машина ожидает въезда или находится на территории.'
-        : error.message)
-      return
+    setTemporaryFormNotice(null)
+
+    const showExistingPass = (pass: TemporaryPass) => {
+      // The derived form warning will be rendered as soon as this row enters local state.
+      setTemporaryFormNotice(null)
+      setTemporaryPasses(current => [pass, ...current.filter(item => item.id !== pass.id)].slice(0, 1000))
+      setTemporaryPassLookup({ plate: normalized, status: 'active', pass })
     }
-    setTemporaryPlate('')
-    onNotice('Временный пропуск заказан. СБ увидит машину в списке ожидающих въезда.')
-    await load()
+
+    try {
+      // Check the current database state before insert. The client list may be stale
+      // because another user can create or process a pass between background refreshes.
+      const { data: existingPass, error: lookupError } = await supabase
+        .from('energy_vehicle_passes')
+        .select('id,plate_number,plate_normalized,status,created_at,entered_at,exited_at')
+        .eq('plate_normalized', normalized)
+        .in('status', ['expected', 'inside'])
+        .maybeSingle()
+
+      if (lookupError) {
+        throw new Error(`Не удалось проверить, не заказан ли уже пропуск на этот номер. ${lookupError.message || ''}`.trim())
+      }
+      if (existingPass) {
+        showExistingPass(existingPass as TemporaryPass)
+        return
+      }
+
+      const { error } = await supabase.from('energy_vehicle_passes').insert({
+        plate_number: value,
+        plate_normalized: normalized,
+        created_by: profile.id,
+        status: 'expected',
+      })
+
+      if (error) {
+        if (error.code === '23505') {
+          // A second order may have appeared after the lookup. Resolve it and show
+          // the same clear message instead of exposing a PostgreSQL duplicate-key error.
+          const { data: duplicatePass, error: duplicateLookupError } = await supabase
+            .from('energy_vehicle_passes')
+            .select('id,plate_number,plate_normalized,status,created_at,entered_at,exited_at')
+            .eq('plate_normalized', normalized)
+            .in('status', ['expected', 'inside'])
+            .maybeSingle()
+          if (duplicateLookupError) {
+            setTemporaryFormNotice({ kind: 'warning', message: `Пропуск с номером ${value} уже зарегистрирован. Обновите страницу и проверьте статус машины в списке заказов.` })
+            return
+          }
+          if (duplicatePass) {
+            showExistingPass(duplicatePass as TemporaryPass)
+            return
+          }
+          setTemporaryFormNotice({ kind: 'warning', message: `Не удалось создать второй активный пропуск на номер ${value}: такой номер уже зарегистрирован. Обновите список и проверьте его статус.` })
+          return
+        }
+
+        if (error.code === '42501') {
+          throw new Error('У вашей учётной записи нет прав на заказ пропуска. Обратитесь к администратору ПУЛЬС.')
+        }
+        if (error.code === '23503') {
+          throw new Error('Не удалось связать заказ с вашей учётной записью. Обратитесь к администратору ПУЛЬС.')
+        }
+        const details = error.message || 'Неизвестная ошибка базы данных.'
+        if (/failed to fetch|network|timeout/i.test(details)) {
+          throw new Error('Не удалось связаться с сервером. Проверьте подключение к интернету и повторите заказ.')
+        }
+        throw new Error(`Не удалось оформить пропуск. ${details}`)
+      }
+
+      setTemporaryPlate('')
+      setTemporaryFormNotice(null)
+      onNotice('Временный пропуск заказан. СБ увидит машину в списке ожидающих въезда.')
+      await load()
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Не удалось оформить пропуск. Повторите попытку или обратитесь к администратору ПУЛЬС.'
+      setTemporaryFormNotice({ kind: 'error', message })
+      onError(message)
+    } finally {
+      temporaryRegisterInFlightRef.current = false
+      setLoading(false)
+    }
   }
 
   const registerPermanent = async () => {
@@ -451,10 +581,24 @@ export default function EnergyVehiclesModule({ profile, onNotice, onError }: {
           <div className="energy-card-title"><Ticket size={18}/><strong>Заказ временного пропуска</strong></div>
           <label htmlFor="energy-temporary-plate">Государственный номер автомобиля</label>
           <div className="energy-register-row">
-            <input id="energy-temporary-plate" value={temporaryPlate} onChange={event => setTemporaryPlate(event.target.value.toUpperCase())} placeholder="Например, А123ВС 750" maxLength={16} onKeyDown={event => { if (event.key === 'Enter') void registerTemporary() }}/>
-            <button onClick={() => void registerTemporary()} disabled={loading || !temporaryPlate.trim()}><Plus size={17}/> Заказать пропуск</button>
+            <input id="energy-temporary-plate" value={temporaryPlate} onChange={event => { setTemporaryPlate(event.target.value.toUpperCase()); setTemporaryFormNotice(null) }} placeholder="Например, А123ВС 750" maxLength={16} aria-describedby="energy-temporary-help" onKeyDown={event => { if (event.key === 'Enter') void registerTemporary() }}/>
+            <button onClick={() => void registerTemporary()} disabled={loading || !temporaryPlate.trim() || !temporaryPlateIsValid || temporaryPassLookupPending || !!activeTemporaryPassForInput}>
+              <Plus size={17}/>{loading ? 'Оформляем…' : 'Заказать пропуск'}
+            </button>
           </div>
-          <small>Временный пропуск используется один раз: после въезда и выезда он считается израсходованным. Для следующего въезда закажите новый.</small>
+          {temporaryPlate.trim() && !temporaryPlateIsValid && <div className="energy-form-feedback info" role="status">Проверьте госномер: после удаления пробелов и знаков должно остаться не менее 5 букв и цифр.</div>}
+          {temporaryPassLookupPending && <div className="energy-form-feedback info" role="status">Проверяем, не заказан ли уже активный пропуск на этот госномер…</div>}
+          {currentTemporaryPassLookup?.status === 'error' && <div className="energy-form-feedback error" role="status">{currentTemporaryPassLookup.message}</div>}
+          {activeTemporaryPassForInput && <div className="energy-form-feedback warning" role="status">
+            {activeTemporaryPassForInput.status === 'inside'
+              ? `На автомобиль ${activeTemporaryPassForInput.plate_number} уже оформлен временный пропуск (${dateTime(activeTemporaryPassForInput.created_at, true)}). Машина уже находится на территории. Повторный заказ станет возможен после фиксации выезда.`
+              : `Временный пропуск на автомобиль ${activeTemporaryPassForInput.plate_number} уже заказан (${dateTime(activeTemporaryPassForInput.created_at, true)}) и ожидает въезда. Служба безопасности уже видит эту машину в списке. Повторно заказывать пропуск не нужно.`}
+          </div>}
+          {!activeTemporaryPassForInput && activePermanentPassForInput && <div className="energy-form-feedback info" role="status">
+            Для номера {activePermanentPassForInput.plate_number} уже действует постоянный пропуск. Он не расходуется после въезда и выезда; временный заказывайте только для отдельной разовой поездки.
+          </div>}
+          {temporaryFormNotice && <div className={`energy-form-feedback ${temporaryFormNotice.kind}`} role="status">{temporaryFormNotice.message}</div>}
+          <small id="energy-temporary-help">Временный пропуск используется один раз: после въезда и выезда он считается израсходованным. После фиксации выезда можно заказать новый. Повторный заказ, пока предыдущий пропуск ожидает въезда или машина находится на территории, не допускается.</small>
         </section>
         <section className="energy-register-list">
           <div className="energy-section-heading"><div><h3>Последние заказы временных пропусков</h3><p>История заказов временных пропусков</p></div><b>{temporaryPasses.length}</b></div>
