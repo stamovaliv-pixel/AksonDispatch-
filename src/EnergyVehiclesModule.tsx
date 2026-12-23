@@ -131,7 +131,10 @@ export default function EnergyVehiclesModule({ profile, onNotice, onError }: {
 
   useEffect(() => {
     const plate = normalizedTemporaryPlate
-    if (!supabase || plate.length < 5) {
+    // Capture the nullable client before entering the async timeout callback.
+    // TypeScript cannot preserve the outer `supabase` narrowing in that closure.
+    const supabaseClient = supabase
+    if (!supabaseClient || plate.length < 5) {
       setTemporaryPassLookup({ plate, status: 'idle' })
       return
     }
@@ -140,7 +143,7 @@ export default function EnergyVehiclesModule({ profile, onNotice, onError }: {
     setTemporaryPassLookup({ plate, status: 'checking' })
     const timeout = window.setTimeout(async () => {
       try {
-        const { data, error } = await supabase
+        const { data, error } = await supabaseClient
           .from('energy_vehicle_passes')
           .select('id,plate_number,plate_normalized,status,created_at,entered_at,exited_at')
           .eq('plate_normalized', plate)
