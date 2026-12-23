@@ -1305,8 +1305,24 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
   const dayRowsTotal = selectedRows.length
   const extraTripsCount = selectedRows.filter((row) => row.is_extra).length
   const returnTripsCount = selectedRows.filter((row) => row.is_return_trip).length
-  const reportTotalTrips = dayRowsTotal + extraTripsCount + returnTripsCount
-  const reportTotalCargoPlaces = selectedRows.reduce((sum, row) => sum + fullTotal(row), 0)
+
+  // A moved source card remains visible in history on its original date, but it
+  // must no longer count as an operating trip for that day. The replacement
+  // card on the target date is an addition, even when it occupies a free
+  // schedule slot: planned counts represent the schedule slots, while moved-in
+  // cards are counted separately as additions.
+  const reportActiveRows = selectedRows.filter((row) => !row.moved_to_date && row.return_source_active !== false)
+  const reportPlannedTrips = reportActiveRows.filter((row) =>
+    Boolean(row.schedule_id) && !row.is_extra && !row.is_return_trip
+  ).length
+  const reportExtraTrips = reportActiveRows.filter((row) =>
+    Boolean(row.moved_from_date) || (!row.is_return_trip && row.is_extra)
+  ).length
+  const reportReturnTrips = reportActiveRows.filter((row) => row.is_return_trip && !row.moved_from_date).length
+  const reportTransferredTrips = selectedRows.filter((row) => Boolean(row.moved_to_date)).length
+  const reportNotRedeemedTrips = reportActiveRows.filter((row) => row.is_not_redeemed).length
+  const reportTotalTrips = Math.max(0, reportPlannedTrips + reportExtraTrips + reportReturnTrips - reportNotRedeemedTrips)
+  const reportTotalCargoPlaces = reportActiveRows.reduce((sum, row) => sum + fullTotal(row), 0)
   return <div className="rc-module-content">
     <div className="rc-module-intro"><span className="rc-eyebrow">РАСПРЕДЕЛИТЕЛЬНЫЙ ЦЕНТР</span><h2>Отгрузка</h2><p>Планирование и контроль рейсов РЦ. На текущие и будущие даты строки по графику создаются автоматически при открытии дня.</p></div>
 
@@ -1640,14 +1656,14 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
     {showDailyReport && <div className="rc-daily-report-overlay" role="dialog" aria-modal="true" aria-label="Итоги отгрузки за день" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowDailyReport(false) }}>
       <div className="rc-daily-report-dialog">
         <div className="rc-daily-report-toolbar"><div><strong>Итоги дня</strong><span>{dateLong(selectedDate)}</span></div><div><button className="button button-secondary" onClick={() => window.print()}><Printer size={14}/> Печать / сохранить PDF</button><button className="button button-secondary rc-report-copy-button" onClick={() => void copyDailyReportImage()} disabled={copyingDailyReport} title="Скопировать отчёт как изображение для вставки в чат"><Copy size={14}/>{copyingDailyReport ? 'Готовим снимок…' : 'Копировать снимок'}</button><button className="icon-button" title="Закрыть" onClick={() => setShowDailyReport(false)}><X size={16}/></button></div></div>
-        <div ref={dailyReportSheetRef} className={`rc-daily-report-sheet ${selectedRows.length > 10 ? 'is-dense' : ''} ${selectedRows.length > 16 ? 'is-ultra-compact' : ''}`}>
-          <header className="rc-daily-report-header"><div><span className="rc-report-brand">ПУЛЬС <i>•</i> РЦ</span><h2>Итоги отгрузки</h2><p>{dateLong(selectedDate)}</p></div><div className="rc-report-summary"><span><b>{selectedRows.length}</b> рейсов</span><span><b>{selectedRows.filter((row) => row.is_extra).length}</b> доп.</span><span><b>{selectedRows.filter((row) => row.is_return_trip).length}</b> возвратных</span><span><b>{selectedRows.filter((row) => row.is_not_redeemed).length}</b> не выкуплено</span><span><b>{reportTotalTrips.toLocaleString('ru-RU')}</b> итого</span></div></header>
-          {selectedRows.length ? <table className="rc-daily-report-table"><thead><tr><th>Маршрут / рейс</th><th>План / приезд</th><th>Ворота</th><th>Загрузка / убытие</th><th>Автомобиль / водитель / телефон</th><th>Грузчик</th><th>КДКЗ / ИМ сток / O</th><th>КДК / перемещение / R</th><th>Итого грузомест</th></tr></thead><tbody>{selectedRows.map((row) => {
+        <div ref={dailyReportSheetRef} className={`rc-daily-report-sheet ${reportActiveRows.length > 10 ? 'is-dense' : ''} ${reportActiveRows.length > 16 ? 'is-ultra-compact' : ''}`}>
+          <header className="rc-daily-report-header"><div><span className="rc-report-brand">ПУЛЬС <i>•</i> РЦ</span><h2>Итоги отгрузки</h2><p>{dateLong(selectedDate)}</p></div><div className="rc-report-summary"><span><b>{reportPlannedTrips}</b> плановых</span><span><b>{reportExtraTrips}</b> доп.</span><span><b>{reportReturnTrips}</b> возвратных</span><span><b>{reportTransferredTrips}</b> перенос</span><span><b>{reportNotRedeemedTrips}</b> не выкуплено</span><span><b>{reportTotalTrips.toLocaleString('ru-RU')}</b> итого</span></div></header>
+          {reportActiveRows.length ? <table className="rc-daily-report-table"><thead><tr><th>Маршрут / рейс</th><th>План / приезд</th><th>Ворота</th><th>Загрузка / убытие</th><th>Автомобиль / водитель / телефон</th><th>Грузчик</th><th>КДКЗ / ИМ сток / O</th><th>КДК / перемещение / R</th><th>Итого грузомест</th></tr></thead><tbody>{reportActiveRows.map((row) => {
             const first = units.find((unit) => unit.id === row.business_unit_id)
             const second = row.is_double_trip ? units.find((unit) => unit.id === row.second_business_unit_id) : null
             const loader = loaders.find((item) => item.id === row.loader_id)
             return <tr key={row.id}>
-              <td><strong>{first?.name || 'БЕ не указана'}{second && <> <Route size={9} className="rc-report-route-icon"/> {second.name}</>}</strong><small>{row.is_return_trip ? `ВОЗВРАТ · заявка №${row.return_request_no ?? '—'} · вывоз ${row.return_transport_date ? dateShort(row.return_transport_date) : '—'}` : `№ ${row.trip_number || '—'} ${row.is_extra ? '· ДОП' : ''}`} {row.is_refrigerated ? '· ❄' : ''} {row.is_not_redeemed ? '· НЕ ВЫКУПЛЕН' : ''}</small></td>
+              <td><strong>{first?.name || 'БЕ не указана'}{second && <> <Route size={9} className="rc-report-route-icon"/> {second.name}</>}</strong><small>{row.is_return_trip ? `ВОЗВРАТ · заявка №${row.return_request_no ?? '—'} · вывоз ${row.return_transport_date ? dateShort(row.return_transport_date) : '—'}` : `№ ${row.trip_number || '—'} ${row.is_extra ? '· ДОП' : ''}`} {row.moved_from_date ? `· ПЕРЕНОС С ${dateShort(row.moved_from_date)} · ДОП` : ''} {row.moved_to_date ? `· ПЕРЕНОС НА ${dateShort(row.moved_to_date)}` : ''} {row.is_refrigerated ? '· ❄' : ''} {row.is_not_redeemed ? '· НЕ ВЫКУПЛЕН' : ''}</small></td>
               <td>{row.plan_time || '—'}<small>Факт: {normalizeTime(row.arrival_time) || '—'}</small></td>
               <td>{row.gate || '—'}</td>
               <td>{normalizeTime(row.loading_start) || '—'} – {normalizeTime(row.loading_end) || '—'}<small>Убытие: {normalizeTime(row.departure_time) || '—'}</small></td>
