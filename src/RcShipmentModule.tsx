@@ -419,16 +419,17 @@ const shiftDone = (row: ShipmentRow) =>
   [row.loading_start, row.loading_end, row.departure_time, row.loader_id].every(hasFilledValue)
   && [row.kdkz, row.im_stock, row.kdk, row.auto_fill_move].every(hasNumericValue)
 
-export default function RcShipmentModule({ page, profile, onNotice, onError }: {
+export default function RcShipmentModule({ page, profile, onNotice, onError, enableReturnTripSync = false }: {
   page: RcPage
   profile: RcProfile
   onNotice: (message: string) => void
   onError: (message: string) => void
+  // Explicitly enabled only by the operational RC workspace; never by KPP.
+  enableReturnTripSync?: boolean
 }) {
   const portalRole = profile.portal_role || profile.role
-  // The same RC shipment workspace is embedded in KPP for the read-only security observer.
-  // Return-trip synchronization mutates rc_shipments, so only operational RC staff may run it.
-  const canSyncReturnShipments = ['admin', 'super_admin', 'dispatcher'].includes(portalRole)
+  const canSyncReturnShipments = enableReturnTripSync && page === 'shipment'
+    && ['admin', 'super_admin', 'dispatcher'].includes(portalRole)
   const allFields = portalRole === 'admin' || portalRole === 'super_admin' || (portalRole === 'dispatcher' && profile.position_title === 'Руководитель РЦ')
   const dispatcherFields = allFields || (portalRole === 'dispatcher' && (!profile.position_title || profile.position_title === 'Диспетчер'))
   const shiftFields = allFields || (portalRole === 'dispatcher' && profile.position_title === 'Старший смены РЦ')
@@ -629,15 +630,16 @@ export default function RcShipmentModule({ page, profile, onNotice, onError }: {
   async function loadShipments(fromDate = rangeStart, toDate = rangeEnd) {
     if (!supabase) return
     setLoading(true)
-    // Возвратные рейсы синхронизируют только сотрудники РЦ.
-    // В режиме КПП этот компонент используется для чтения данных наблюдателем СБ;
-    // не вызываем изменяющий RPC, чтобы не создавать ожидаемые 42501 в логах Postgres.
+    // Синхронизация изменяет данные, поэтому выполняется только при явном разрешении
+    // из рабочего раздела «Распределительный центр». Тот же компонент используется
+    // в КПП, где даже администратор/суперадминистратор должен только просматривать рейсы.
+    // В режиме КПП RPC не вызывается вообще — без лишнего запроса и ошибки 42501 в Postgres.
     if (canSyncReturnShipments) {
       const { error: syncError } = await supabase.rpc('sync_rc_return_shipments', {
         p_from_date: fromDate,
         p_to_date: toDate
       })
-      if (syncError) onError(`Не удалось синхронизировать возвратные рейсы: ${syncError.message}. Проверьте миграцию 0030_rc_return_transport_requests.sql и права роли.`)
+      if (syncError) onError(`Не удалось синхронизировать возвратные рейсы: ${syncError.message}. Проверьте права доступа к модулю РЦ и миграцию 0043_rc_return_trip_sync_permissions.sql.`)
     }
 
     const [shipmentResult, orderResult] = await Promise.all([
